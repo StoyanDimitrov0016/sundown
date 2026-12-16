@@ -1,0 +1,191 @@
+//! When the light changes: the day/fade/night plan for today, and the
+//! autopilot that follows it but steps aside when you change the light by hand.
+
+use crate::config::Settings;
+use crate::sun::{self, Now};
+
+/// Where the plan is right now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Phase {
+    Day,
+    /// 0.0 at the start of the fade, 1.0 at the end.
+    Fading(f64),
+    Night,
+}
+
+impl Phase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Day => "Day",
+            Phase::Fading(_) => "Fading",
+            Phase::Night => "Night",
+        }
+    }
+}
+
+/// Today's plan at one moment. All times are local minutes since midnight.
+#[derive(Debug)]
+pub struct Schedule {
+    pub phase: Phase,
+    /// Target light, 0..=1.
+    pub level: f64,
+    pub sunrise: i32,
+    pub sunset: i32,
+    pub day_start: i32,
+    pub fade_start: i32,
+    pub fade_end: i32,
+    /// The next event: (minute, what happens).
+    pub next: (i32, &'static str),
+}
+
+impl Schedule {
+    /// None until the location is known, or on days without a sunset (polar regions).
+    pub fn at(cfg: &Settings, now: &Now) -> Option<Schedule> {
+        let (rise, set) = sun::sun_times(now, cfg.latitude?, cfg.longitude?)?;
+        let day_start = (rise + cfg.morning_offset_minutes).rem_euclid(1440);
+        let fade_start = (set + cfg.fade_start_minutes).rem_euclid(1440);
+        let fade_end = (fade_start + cfg.fade_minutes.max(0)).rem_euclid(1440);
+        let day = cfg.day_level as f64 / 100.0;
+        let night = cfg.night_level as f64 / 100.0;
+
+        // Walk forward from the fade start: fade, then night, then day.
+        let since_fade = (now.fminute - fade_start as f64).rem_euclid(1440.0);
+        let to_day = (day_start - fade_start).rem_euclid(1440) as f64;
+        let fade_len = (cfg.fade_minutes.max(0) as f64).min(to_day);
+        let (phase, level, next) = if since_fade < fade_len {
+            let t = since_fade / fade_len.max(1.0);
+            let eased = t * t * (3.0 - 2.0 * t); // smoothstep: gentle at both ends
+            (Phase::Fading(t), day + (night - day) * eased, (fade_end, "Fully dimmed"))
+        } else if since_fade < to_day {
+            (Phase::Night, night, (day_start, "Day"))
+        } else {
+            (Phase::Day, day, (fade_start, "Fade starts"))
+        };
+        Some(Schedule {
+            phase,
+            level,
+            sunrise: rise.rem_euclid(1440),
+            sunset: set.rem_euclid(1440),
+            day_start,
+            fade_start,
+            fade_end,
+            next,
+        })
+    }
+}
+
+/// Follows the schedule, writing only when the target moves. A manual change
+/// pauses it until the schedule's next event; then it takes over again.
+#[derive(Default)]
+pub struct Autopilot {
+    /// Last values it asked for.
+    applied: Option<(u32, u32)>,
+    /// Paused: the minute of the event that was next when the pause began.
+    paused_until: Option<i32>,
+}
+
+impl Autopilot {
+    /// Monitor values to write now, if any. `target` maps a light level to them.
+    pub fn tick(&mut self, sch: &Schedule, target: impl Fn(f64) -> (u32, u32)) -> Option<(u32, u32)> {
+        if let Some(until) = self.paused_until {
+            if until == sch.next.0 {
+                return None;
+            }
+            self.resume(); // the schedule moved on
+        }
+        let want = target(sch.level);
+        (self.applied != Some(want)).then(|| {
+            self.applied = Some(want);
+            want
+        })
+    }
+
+    /// The user set the light: stay out of the way until the next event.
+    pub fn pause(&mut self, sch: Option<&Schedule>) {
+        self.paused_until = sch.map(|s| s.next.0);
+    }
+
+    /// Take over again at the next tick, even if the target hasn't moved.
+    pub fn resume(&mut self) {
+        self.paused_until = None;
+        self.applied = None;
+    }
+
+    pub fn paused_until(&self) -> Option<i32> {
+        self.paused_until
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sun::at;
+
+    fn london() -> Settings {
+        Settings { latitude: Some(51.51), longitude: Some(-0.13), ..Settings::default() }
+    }
+
+    fn at_min(m: i32) -> Now {
+        at(2026, 12, 16, m, 0)
+    }
+
+    #[test]
+    fn phases_through_the_day() {
+        let cfg = london();
+        let noon = Schedule::at(&cfg, &at_min(12 * 60)).unwrap();
+        assert_eq!(noon.phase, Phase::Day);
+        assert_eq!(noon.level, 0.46);
+        assert_eq!(noon.fade_start, noon.sunset + 30);
+        assert_eq!(noon.next, (noon.fade_start, "Fade starts"));
+
+        let mid_fade = Schedule::at(&cfg, &at_min(noon.fade_start + 45)).unwrap();
+        assert!(matches!(mid_fade.phase, Phase::Fading(t) if (t - 0.5).abs() < 1e-9));
+        assert!((mid_fade.level - 0.23).abs() < 1e-9, "halfway = half the light");
+
+        let night = Schedule::at(&cfg, &at_min(23 * 60)).unwrap();
+        assert_eq!(night.phase, Phase::Night);
+        assert_eq!(night.level, 0.0);
+        assert_eq!(night.next.0, night.day_start);
+    }
+
+    #[test]
+    fn fade_is_smooth_and_monotonic() {
+        let cfg = london();
+        let start = Schedule::at(&cfg, &at_min(12 * 60)).unwrap().fade_start;
+        let mut last = 0.46;
+        for m in start..=start + cfg.fade_minutes {
+            let l = Schedule::at(&cfg, &at_min(m)).unwrap().level;
+            assert!(l <= last + 1e-12 && last - l < 0.01, "jump at {m}: {last} -> {l}");
+            last = l;
+        }
+        assert_eq!(last, 0.0);
+    }
+
+    #[test]
+    fn no_location_no_schedule() {
+        assert!(Schedule::at(&Settings::default(), &at_min(600)).is_none());
+    }
+
+    #[test]
+    fn autopilot_writes_only_changes_and_respects_pauses() {
+        let cfg = london();
+        let scale = |v: f64| ((v * 100.0).round() as u32, 50);
+        let noon = Schedule::at(&cfg, &at_min(12 * 60)).unwrap();
+        let mut p = Autopilot::default();
+        assert_eq!(p.tick(&noon, scale), Some((46, 50)));
+        assert_eq!(p.tick(&noon, scale), None, "nothing changed");
+
+        p.pause(Some(&noon));
+        assert_eq!(p.paused_until(), Some(noon.fade_start));
+        let later = Schedule::at(&cfg, &at_min(13 * 60)).unwrap();
+        assert_eq!(p.tick(&later, scale), None, "still paused");
+
+        let fading = Schedule::at(&cfg, &at_min(noon.fade_start + 1)).unwrap();
+        assert!(p.tick(&fading, scale).is_some(), "takes over at the next event");
+        assert_eq!(p.paused_until(), None);
+
+        p.pause(Some(&fading));
+        p.resume();
+        assert!(p.tick(&fading, scale).is_some(), "resume re-applies at once");
+    }
+}

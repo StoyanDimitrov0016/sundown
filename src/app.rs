@@ -1,0 +1,379 @@
+//! The app's state and behaviour, apart from any window: settings, the
+//! monitor worker, the autopilot, location status. Windows (tray, panel,
+//! popup) read a [`View`] and send [`Action`]s; they hold no logic of their own.
+
+use std::cell::RefCell;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+use crate::config::Settings;
+use crate::ddc::{Cmd, State};
+use crate::hotkeys;
+use crate::location::{self, Fix};
+use crate::schedule::{Autopilot, Phase, Schedule};
+use crate::sun;
+
+/// Something the user asked for.
+pub enum Action {
+    /// Set the light (0..=1) by hand.
+    Light(f64),
+    /// Move the light by this much (+0.05 = 5% brighter).
+    Nudge(f64),
+    ToggleAuto,
+    /// End a pause: follow the schedule again now.
+    Resume,
+    OpenLocationSettings,
+    /// While dragging the settings sliders: applied live, saved with SaveSettings.
+    DayLevel(f64),
+    NightLevel(f64),
+    SaveSettings,
+    /// Move the fade start / length by this many minutes.
+    FadeStart(i32),
+    FadeLength(i32),
+    ToggleAutostart,
+}
+
+/// What clicking the line under "Switch automatically" does.
+#[derive(Clone, Copy, PartialEq)]
+pub enum LineAction {
+    None,
+    Resume,
+    OpenLocationSettings,
+}
+
+/// The line under "Switch automatically". Times are local minutes.
+#[derive(Clone, Copy)]
+pub enum AutoLine {
+    Off,
+    NoSunset,
+    Finding,
+    LocationOff,
+    Waiting,
+    Paused(i32),
+    Day(i32),
+    Fading(i32),
+    Night(i32),
+}
+
+impl AutoLine {
+    pub fn text(self) -> String {
+        let t = sun::hhmm;
+        match self {
+            AutoLine::Off => "Off · the light stays as you set it".into(),
+            AutoLine::NoSunset => "No sunset today where you are".into(),
+            AutoLine::Finding => "Finding your location…".into(),
+            AutoLine::LocationOff => "Turn on location in Windows".into(),
+            AutoLine::Waiting => "Waiting for your location…".into(),
+            AutoLine::Paused(m) => format!("Paused until {} · Resume now", t(m)),
+            AutoLine::Day(m) => format!("Fade starts at {}", t(m)),
+            AutoLine::Fading(m) => format!("Fading · fully dimmed at {}", t(m)),
+            AutoLine::Night(m) => format!("Dimmed · day light at {}", t(m)),
+        }
+    }
+
+    pub fn action(self) -> LineAction {
+        match self {
+            AutoLine::Paused(_) => LineAction::Resume,
+            AutoLine::LocationOff => LineAction::OpenLocationSettings,
+            _ => LineAction::None,
+        }
+    }
+
+    /// Every kind of line, with the widest time, for layout checks.
+    #[cfg(test)]
+    pub fn all() -> Vec<AutoLine> {
+        let m = 23 * 60 + 58; // "23:58": wide digits
+        vec![AutoLine::Off, AutoLine::NoSunset, AutoLine::Finding, AutoLine::LocationOff, AutoLine::Waiting,
+             AutoLine::Paused(m), AutoLine::Day(m), AutoLine::Fading(m), AutoLine::Night(m)]
+    }
+}
+
+/// Where we are in the day/night half-cycle, for the arc in the panel.
+pub struct Sky {
+    pub day: bool,
+    /// 0 = sunrise (day) or sunset (night), 1 = the other end.
+    pub t: f64,
+    pub left: String,
+    pub right: String,
+    pub caption: String,
+    /// Start and end of the fade along the night arc (0..1).
+    pub marks: Vec<f64>,
+}
+
+/// Everything the windows show.
+pub struct View {
+    pub sky: Option<Sky>,
+    /// Current light 0..=1, None when no monitor answers.
+    pub light: Option<f64>,
+    pub auto: bool,
+    pub auto_line: String,
+    pub line_action: LineAction,
+    pub day_level: f64,
+    pub night_level: f64,
+    pub fade_start: i32,
+    pub fade_minutes: i32,
+    pub autostart: bool,
+    /// Modifier keys of the shortcuts ("Ctrl", "Alt", "Win"); empty = shortcuts off.
+    pub shortcut_keys: Vec<String>,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, PartialEq)]
+enum Locating {
+    Idle,
+    Busy,
+    Failed(String),
+}
+
+pub struct App {
+    cfg: Settings,
+    monitor: Sender<Cmd>,
+    state: Arc<Mutex<State>>,
+    pilot: Autopilot,
+    locating: Locating,
+    hotkeys: hotkeys::Registered,
+    /// Tells the windows to redraw.
+    changed: Box<dyn Fn()>,
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Install the app for this (the UI) thread.
+pub fn init(app: App) {
+    APP.with(|a| *a.borrow_mut() = Some(app));
+}
+
+/// Run `f` on the app; None if it isn't set up or is already in use further up the stack.
+pub fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+}
+
+pub fn act(action: Action) {
+    with(|a| a.act(action));
+}
+
+impl App {
+    pub fn new(monitor: Sender<Cmd>, state: Arc<Mutex<State>>, changed: impl Fn() + 'static) -> App {
+        App {
+            cfg: Settings::load(),
+            monitor,
+            state,
+            pilot: Autopilot::default(),
+            locating: Locating::Idle,
+            hotkeys: hotkeys::Registered::default(),
+            changed: Box::new(changed),
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.cfg
+    }
+
+    pub fn set_hotkeys(&mut self, r: hotkeys::Registered) {
+        self.hotkeys = r;
+    }
+
+    fn schedule(&self) -> Option<Schedule> {
+        Schedule::at(&self.cfg, &sun::now())
+    }
+
+    /// Follow the schedule (called on a timer).
+    pub fn tick(&mut self) {
+        if !self.cfg.auto {
+            return;
+        }
+        let Some(sch) = self.schedule() else { return };
+        let scale = self.cfg.scale();
+        if let Some((b, c)) = self.pilot.tick(&sch, |v| scale.to_monitor(v)) {
+            let _ = self.monitor.send(Cmd::Set { b: Some(b), c: Some(c) });
+        }
+    }
+
+    /// Re-read the monitor and re-apply the schedule (after sleep).
+    pub fn wake(&mut self) {
+        let _ = self.monitor.send(Cmd::Refresh);
+        self.pilot.resume();
+        self.tick();
+    }
+
+    pub fn act(&mut self, action: Action) {
+        let scale = self.cfg.scale();
+        match action {
+            Action::Light(v) => {
+                let (b, c) = scale.to_monitor(v);
+                self.by_hand(Cmd::Set { b: Some(b), c: Some(c) });
+            }
+            Action::Nudge(delta) => self.by_hand(Cmd::Nudge { delta, scale }),
+            Action::ToggleAuto => {
+                self.cfg.auto = !self.cfg.auto;
+                self.settings_changed();
+            }
+            Action::Resume => {
+                self.pilot.resume();
+                self.tick();
+            }
+            Action::OpenLocationSettings => crate::win::open("ms-settings:privacy-location"),
+            Action::DayLevel(v) => {
+                self.cfg.day_level = (v * 100.0).round() as u32;
+                self.pilot.resume();
+                self.tick();
+            }
+            Action::NightLevel(v) => {
+                self.cfg.night_level = (v * 100.0).round() as u32;
+                self.pilot.resume();
+                self.tick();
+            }
+            Action::SaveSettings => self.settings_changed(),
+            Action::FadeStart(d) => {
+                self.cfg.fade_start_minutes = (self.cfg.fade_start_minutes + d).clamp(-120, 240);
+                self.settings_changed();
+            }
+            Action::FadeLength(d) => {
+                self.cfg.fade_minutes = (self.cfg.fade_minutes + d).clamp(0, 240);
+                self.settings_changed();
+            }
+            Action::ToggleAutostart => crate::autostart::set(!crate::autostart::enabled()),
+        }
+        (self.changed)();
+    }
+
+    /// The user set the light: pause the schedule until its next event.
+    fn by_hand(&mut self, cmd: Cmd) {
+        if self.cfg.auto {
+            self.pilot.pause(self.schedule().as_ref());
+        }
+        let _ = self.monitor.send(cmd);
+    }
+
+    fn settings_changed(&mut self) {
+        self.cfg.save();
+        self.pilot.resume();
+        self.tick();
+    }
+
+    // --- location -----------------------------------------------------------
+
+    /// Whether to ask Windows for the location now (and mark it as asked).
+    /// `force` asks even if the cached answer is recent.
+    pub fn start_locating(&mut self, force: bool) -> bool {
+        if !self.cfg.location_from_windows || self.locating == Locating::Busy {
+            return false;
+        }
+        let stale = location::cached().is_none_or(|f| f.age() > location::MAX_AGE);
+        if !force && !stale {
+            return false;
+        }
+        self.locating = Locating::Busy;
+        true
+    }
+
+    pub fn located(&mut self, result: Result<Fix, String>) {
+        match result {
+            Ok(f) => {
+                self.locating = Locating::Idle;
+                self.cfg.use_windows_location(Some(f));
+                self.tick();
+            }
+            // Keep using a cached location if there is one; just remember why it failed.
+            Err(e) => self.locating = Locating::Failed(e),
+        }
+        (self.changed)();
+    }
+
+    // --- what the windows show ----------------------------------------------
+
+    pub fn light(&self) -> Option<f64> {
+        let st = self.state.lock().unwrap();
+        Some(self.cfg.scale().from_monitor(st.b?, st.c?))
+    }
+
+    fn status(&self, sch: Option<&Schedule>) -> &'static str {
+        match sch {
+            _ if !self.cfg.auto => "Manual",
+            _ if self.pilot.paused_until().is_some() => "Paused",
+            Some(s) => s.phase.name(),
+            None => "Manual",
+        }
+    }
+
+    fn auto_line(&self, sch: Option<&Schedule>) -> AutoLine {
+        if !self.cfg.auto {
+            return AutoLine::Off;
+        }
+        let Some(s) = sch else {
+            let has_location = self.cfg.latitude.is_some() && self.cfg.longitude.is_some();
+            return match &self.locating {
+                _ if has_location => AutoLine::NoSunset,
+                Locating::Busy => AutoLine::Finding,
+                Locating::Failed(_) => AutoLine::LocationOff,
+                Locating::Idle => AutoLine::Waiting,
+            };
+        };
+        if let Some(until) = self.pilot.paused_until() {
+            return AutoLine::Paused(until);
+        }
+        match s.phase {
+            Phase::Day => AutoLine::Day(s.fade_start),
+            Phase::Fading(_) => AutoLine::Fading(s.fade_end),
+            Phase::Night => AutoLine::Night(s.day_start),
+        }
+    }
+
+    pub fn tooltip(&self) -> String {
+        let sch = self.schedule();
+        let light = self.light().map_or("no monitor".into(), |v| format!("Light {}%", (v * 100.0).round()));
+        format!("Sundown · {light} · {}\n{}", self.status(sch.as_ref()), self.auto_line(sch.as_ref()).text())
+    }
+
+    pub fn view(&self) -> View {
+        let sch = self.schedule();
+        let line = self.auto_line(sch.as_ref());
+        let problem = self.cfg.problem.iter().chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
+        let shortcut_keys = self.hotkeys.label.split('+').filter(|k| !k.is_empty()).map(String::from).collect();
+        View {
+            sky: sch.as_ref().map(sky),
+            light: self.light(),
+            auto: self.cfg.auto,
+            auto_line: line.text(),
+            line_action: line.action(),
+            day_level: self.cfg.day_level as f64 / 100.0,
+            night_level: self.cfg.night_level as f64 / 100.0,
+            fade_start: self.cfg.fade_start_minutes,
+            fade_minutes: self.cfg.fade_minutes,
+            autostart: crate::autostart::enabled(),
+            shortcut_keys,
+            problem,
+        }
+    }
+}
+
+/// The day or night half of the cycle we're in, as positions along the arc.
+fn sky(s: &Schedule) -> Sky {
+    let now = sun::now();
+    let (rise, set, m, fm) = (s.sunrise, s.sunset, now.minute, now.fminute);
+    let day_len = (set - rise).rem_euclid(1440).max(1);
+    let since_rise = (m - rise).rem_euclid(1440);
+    if since_rise < day_len {
+        Sky {
+            day: true,
+            t: ((fm - rise as f64).rem_euclid(1440.0) / day_len as f64).clamp(0.0, 1.0),
+            left: format!("Sunrise {}", sun::hhmm(rise)),
+            right: format!("Sunset {}", sun::hhmm(set)),
+            caption: format!("Sunset in {}", sun::span(day_len - since_rise)),
+            marks: Vec::new(),
+        }
+    } else {
+        let len = (1440 - day_len).max(1);
+        let along = |at: i32| (at - set).rem_euclid(1440) as f64 / len as f64;
+        Sky {
+            day: false,
+            t: ((fm - set as f64).rem_euclid(1440.0) / len as f64).clamp(0.0, 1.0),
+            left: format!("Sunset {}", sun::hhmm(set)),
+            right: format!("Sunrise {}", sun::hhmm(rise)),
+            caption: format!("Sunrise in {}", sun::span(len - (m - set).rem_euclid(1440))),
+            marks: [along(s.fade_start), along(s.fade_end)].into_iter().filter(|u| *u < 1.0).collect(),
+        }
+    }
+}

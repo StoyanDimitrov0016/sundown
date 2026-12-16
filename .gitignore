@@ -1,0 +1,6 @@
+/target
+/dist
+
+# Runtime files the app writes next to the exe
+settings.json
+location.cache
