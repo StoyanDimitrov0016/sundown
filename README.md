@@ -1,48 +1,98 @@
 # Sundown
 
-A tiny native Windows tray app (Rust, Win32 through `windows-sys`) that sets external monitors' light over DDC/CI and fades it after sunset.
+Your monitor's own buttons can't go darker than brightness 0, and changing it every evening by hand gets old. Sundown is a tiny Windows tray app that does both for you. It sets an external monitor's light over DDC/CI, the same channel the monitor's buttons use, and fades it down after sunset.
 
-- **Panel** (left-click the tray icon): a day/night arc showing where the sun or moon is now, one **Light** slider with Min/25%/50%/75%/Max presets, and the switch for automatic changes. **Settings** inside the panel: day light, night light, when the fade starts, how long it takes, Start with Windows, Exit.
-- **One light scale:** dimming lowers brightness first, then contrast once brightness is at 0, so it can go darker than the monitor's own minimum.
-- **Smooth evening fade:** day light from sunrise; from sunset + 30 min it glides down to the night light over 90 minutes, one step at a time, so you never see a jump.
-- **Manual wins, visibly:** move the light by hand and the schedule pauses until its next event; the panel says "Paused until 07:51 · Resume now".
-- **Location from Windows,** the same service Night light uses. Cached in `location.cache` and checked again daily.
-- **Shortcuts** (default `Ctrl+Alt+Win`): `Up`/`Down` change the light by 5% and show a small popup, `A` turns automatic on/off.
+<p align="center">
+  <img src="docs/main.png" width="360" alt="The panel: a night sky arc with the moon, the Light slider with presets, and the automatic switch">
+  &nbsp;
+  <img src="docs/settings.png" width="360" alt="Settings: day light, night light, when the fade starts and how long it takes">
+</p>
 
-Settings live in `settings.json` next to the exe. The app writes it; you never need to edit it. To pin a location by hand, set `latitude` and `longitude`.
+It's a native Rust program using plain Win32. There's no browser engine, runtime or background service. At idle it uses about 3 MB of memory and checks the schedule every 15 seconds. The executable is about 450 KB.
 
-## Use
+## What it does
+
+- **Darker than 0.** Dimming lowers brightness first. Once brightness is at 0, it lowers contrast too, so one Light scale goes below the monitor's own minimum.
+- **Smooth evening fade.** You get day light from sunrise. After sunset it glides down to night light, in steps too small to notice. You choose when the fade starts and how long it takes.
+- **Manual wins.** Change the light by hand and the schedule pauses until its next change. The panel says "Paused until 07:51 · Resume now".
+- **Sunset where you are.** It gets the location from Windows, the same service Night light uses. No network calls.
+- **Shortcuts.** `Ctrl+Alt+Win` with `↑` / `↓` changes the light by 5%, and `A` turns automatic on or off.
+
+Left-click the tray icon for the panel. Right-click it for:
+- **Open when Windows starts**
+- **Diagnostic report**
+- **Exit**
+
+## Requirements
+
+- Windows 10 or 11.
+- A monitor with **DDC/CI** turned on in its on-screen menu. Most external monitors have it. Laptop panels don't support it.
+- For automatic dimming: location turned on in Windows (*Settings → Privacy & security → Location*). Or set `latitude` and `longitude` in `settings.json` yourself.
+
+## Install
 
 ```powershell
 cargo build --release
-target\release\sundown.exe install  # copies to %LOCALAPPDATA%\Programs\Sundown and starts it
-sundown.exe status                  # light, sunrise/sunset, today's schedule
-sundown.exe light 30                # set the light to 30 %
-sundown.exe set b=0 c=35            # raw brightness/contrast
-sundown.exe locate                  # ask Windows for the location now
+target\release\sundown.exe install
 ```
 
-Running `install` again from a new build replaces the running copy and keeps your settings.
+`install` copies the app to `%LOCALAPPDATA%\Programs\Sundown` and starts it from there. Running it again from a newer build replaces the running copy and keeps your settings. Turn on **Open when Windows starts** in the tray menu or in Settings, so the fade still works after a restart.
 
-Idle footprint: about 3 MB private memory, a 15-second schedule check, and a ~420 KB executable.
+The same exe also works from a terminal:
+
+```powershell
+sundown.exe status     # light, sunrise/sunset, today's plan
+sundown.exe light 30   # set the light to 30%
+sundown.exe set b=0 c=35  # raw brightness / contrast
+sundown.exe locate     # ask Windows for the location now
+sundown.exe report     # print the diagnostic report
+```
+
+## Files
+
+Everything lives next to the exe:
+
+| File | What |
+|---|---|
+| `settings.json` | Your settings. The app writes it, so you never have to edit it. |
+| `location.cache` | The last location from Windows, so start-up doesn't wait for it. |
+| `sundown.log` | One line per problem, with time. It stays under 64 KB. |
+| `sundown-report.txt` | Written by **Diagnostic report**. |
+
+## When something goes wrong
+
+Problems the app knows about show at the bottom of the panel, in plain words:
+- no monitor answered over DDC/CI
+- `settings.json` can't be read or saved
+- the start-up entry can't be changed
+- a shortcut is taken by another app
+
+For anything else, right-click the tray icon and choose **Diagnostic report**. It opens a text file with what's needed to understand the problem:
+- the app and Windows versions
+- what each monitor answered
+- your settings
+- the current problems
+- the recent log
+
+It leaves out your location and your Windows user name, so it's safe to paste into an issue, or to give to a coding agent.
 
 ## Code layout
 
-Each module has one job and a small interface. Run `cargo test` for the unit tests.
+The core is plain Rust that never calls Windows and is covered by `cargo test`. Everything that talks to Windows sits behind `platform/`.
 
 | Module | Job |
 |---|---|
-| `app` | The app's state and behaviour: takes `Action`s, produces the `View` the windows draw. No window code. |
-| `schedule` | Today's day/fade/night plan, and the `Autopilot` that follows it and pauses after manual changes. |
+| `app` | State and behaviour: takes `Action`s, produces the `View` the windows draw. |
+| `schedule` | Today's day / fade / night plan, and the `Autopilot` that follows it and pauses after manual changes. |
 | `light` | The single 0–100% light scale ↔ monitor brightness and contrast. |
+| `sun` | Sunrise and sunset (NOAA approximation). |
 | `config` | `settings.json`: load, check and save. |
-| `ddc` | DDC/CI monitor access on one worker thread. |
-| `sun`, `location` | Sunrise/sunset math; the Windows location service with a cache. |
-| `tray` | Hidden window: tray icon, right-click menu, timers, message routing. |
-| `panel` | The left-click panel: `layout` (geometry, hit-testing), `paint` (drawing), window and input. |
-| `osd` | The shortcut popup. |
-| `hotkeys`, `autostart`, `theme`, `win` | Shortcuts, the Run registry value, dark menus, small Win32 helpers. |
-| `draw`, `icon`, `svg` | Software drawing, the icons, and the SVG path flattening the Lucide icons use. |
+| `problems`, `report` | The closed list of things that can go wrong, the log, and the diagnostic report. |
+| `platform/` | Windows: `monitor` (DDC/CI worker thread), `startup` (Run key), `location`, `hotkeys`, `theme` (dark menus), `shell`, `clock`. |
+| `tray`, `panel`, `osd` | The windows: tray icon and menu, the panel (`layout`, `paint`, input), the shortcut popup. |
+| `draw`, `icon`, `svg` | Software drawing with anti-aliasing, the icons, and the SVG path flattening for the Lucide icons. |
+
+`docs/screenshots.ps1` regenerates the two screenshots from the running app.
 
 ## Licence
 
