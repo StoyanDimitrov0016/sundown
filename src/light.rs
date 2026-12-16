@@ -11,16 +11,16 @@ pub struct LightScale {
 
 impl LightScale {
     /// Position in "steps": brightness above 0, negative contrast steps below it.
-    fn key(&self, b: u32, c: u32) -> i32 {
+    fn key(self, b: u32, c: u32) -> i32 {
         if b == 0 { c as i32 - self.normal_contrast as i32 } else { b as i32 }
     }
 
-    fn lowest(&self) -> f64 {
+    fn lowest(self) -> f64 {
         self.key(0, self.darkest_contrast.min(self.normal_contrast)) as f64
     }
 
     /// Brightness and contrast for a light level.
-    pub fn to_monitor(&self, light: f64) -> (u32, u32) {
+    pub fn to_monitor(self, light: f64) -> (u32, u32) {
         let lo = self.lowest();
         let k = (lo + light.clamp(0.0, 1.0) * (100.0 - lo)).round() as i32;
         if k < 0 {
@@ -31,7 +31,7 @@ impl LightScale {
     }
 
     /// Light level for the monitor's brightness and contrast.
-    pub fn from_monitor(&self, b: u32, c: u32) -> f64 {
+    pub fn light_for(self, b: u32, c: u32) -> f64 {
         let lo = self.lowest();
         ((self.key(b, c) as f64 - lo) / (100.0 - lo)).clamp(0.0, 1.0)
     }
@@ -68,8 +68,8 @@ mod tests {
     fn ends_of_the_scale() {
         assert_eq!(S.to_monitor(0.0), (0, 20));
         assert_eq!(S.to_monitor(1.0), (100, 50));
-        assert_eq!(S.from_monitor(0, 20), 0.0);
-        assert_eq!(S.from_monitor(100, 50), 1.0);
+        assert_eq!(S.light_for(0, 20), 0.0);
+        assert_eq!(S.light_for(100, 50), 1.0);
     }
 
     #[test]
@@ -83,11 +83,11 @@ mod tests {
     #[test]
     fn round_trips() {
         for b in [0, 1, 30, 99, 100] {
-            let v = S.from_monitor(b, 50);
+            let v = S.light_for(b, 50);
             assert_eq!(S.to_monitor(v), (b, 50));
         }
         for c in 20..=50 {
-            assert_eq!(S.to_monitor(S.from_monitor(0, c)), (0, c));
+            assert_eq!(S.to_monitor(S.light_for(0, c)), (0, c));
         }
     }
 
@@ -95,7 +95,7 @@ mod tests {
     fn clamps_out_of_range() {
         assert_eq!(S.to_monitor(-1.0), (0, 20));
         assert_eq!(S.to_monitor(2.0), (100, 50));
-        assert_eq!(S.from_monitor(0, 5), 0.0);
+        assert_eq!(S.light_for(0, 5), 0.0);
     }
 
     #[test]
@@ -107,14 +107,14 @@ mod tests {
         assert!(near(step(0.0, -0.05), 0.0));
         assert!(near(step(1.0, 0.05), 1.0));
         // The monitor can only show 7/130 = 5.4% for "5%": that still counts as 5%.
-        let five = S.from_monitor(S.to_monitor(0.05).0, S.to_monitor(0.05).1);
+        let five = S.light_for(S.to_monitor(0.05).0, S.to_monitor(0.05).1);
         assert!(near(step(five, 0.05), 0.10));
         assert!(near(step(five, -0.05), 0.0));
         // Every step from 0 to 100 shows a round number.
         let mut v = 0.0;
         for _ in 0..20 {
             let (b, c) = S.to_monitor(step(v, 0.05));
-            v = S.from_monitor(b, c);
+            v = S.light_for(b, c);
             assert_eq!((v * 100.0).round() as i32 % 5, 0, "{v}");
         }
         assert!(near(snap(0.47, 0.05), 0.45));

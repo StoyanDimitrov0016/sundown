@@ -75,7 +75,7 @@ fn cli(args: &[String]) -> i32 {
             for i in 0..mons.len() {
                 match (mons.get(i, BRIGHTNESS), mons.get(i, CONTRAST)) {
                     (Some((b, bm)), c) => {
-                        let light = c.map(|(c, _)| cfg.scale().from_monitor(b, c) * 100.0).unwrap_or(0.0);
+                        let light = c.map(|(c, _)| cfg.scale().light_for(b, c) * 100.0).unwrap_or(0.0);
                         let c = c.map(|(c, cm)| format!("{c}/{cm}")).unwrap_or("n/a".into());
                         println!("monitor {i} ({}): light {light:.0}% (brightness {b}/{bm}, contrast {c})", mons.name(i));
                     }

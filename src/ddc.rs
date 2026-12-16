@@ -141,7 +141,7 @@ pub fn spawn(state: Arc<Mutex<State>>, notify: impl Fn() + Send + 'static) -> Se
                         }
                         Cmd::Nudge { delta, scale } => {
                             let (cb, cc) = (b.clamp(0, bmax as i64) as u32, c.clamp(0, cmax as i64) as u32);
-                            let (nb, nc) = scale.to_monitor(crate::light::step(scale.from_monitor(cb, cc), delta));
+                            let (nb, nc) = scale.to_monitor(crate::light::step(scale.light_for(cb, cc), delta));
                             b = nb as i64;
                             c = nc as i64;
                         }

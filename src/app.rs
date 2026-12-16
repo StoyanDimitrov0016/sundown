@@ -286,7 +286,7 @@ impl App {
 
     pub fn light(&self) -> Option<f64> {
         let st = self.state.lock().unwrap();
-        Some(self.cfg.scale().from_monitor(st.b?, st.c?))
+        Some(self.cfg.scale().light_for(st.b?, st.c?))
     }
 
     fn status(&self, sch: Option<&Schedule>) -> &'static str {
