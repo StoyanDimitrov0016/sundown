@@ -20,6 +20,7 @@ mod osd;
 mod panel;
 mod platform;
 mod problems;
+mod report;
 mod schedule;
 mod sun;
 mod sync;
@@ -117,6 +118,10 @@ fn cli(args: &[String]) -> i32 {
             println!("start with Windows: {}", startup::enabled());
             0
         }
+        "report" => {
+            print!("{}", report::build(&cfg, &[]));
+            0
+        }
         "light" => {
             let Some(pct) = args.get(1).and_then(|v| v.trim_end_matches('%').parse::<f64>().ok()) else {
                 eprintln!("usage: sundown light <0-100>");
@@ -156,7 +161,7 @@ fn cli(args: &[String]) -> i32 {
         }
         "install" => install(),
         _ => {
-            eprintln!("usage: sundown [status | light N | set b=N c=N | locate | install]   (no arguments = tray app)");
+            eprintln!("usage: sundown [status | report | light N | set b=N c=N | locate | install]   (no arguments = tray app)");
             2
         }
     }

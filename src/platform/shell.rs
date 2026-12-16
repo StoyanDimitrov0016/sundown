@@ -16,3 +16,22 @@ pub fn open(target: &str) {
         );
     }
 }
+
+/// "Windows 11 Pro 24H2 (build 26100)", for diagnostic reports.
+pub fn windows_version() -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let read = |name: &str| -> Option<String> {
+        let mut buf = [0u16; 128];
+        let mut len = (buf.len() * 2) as u32;
+        let key = wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        let ok = unsafe {
+            RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), wide(name).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len)
+        } == 0;
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize / 2]).trim_end_matches('\0').to_string())
+    };
+    // ProductName still says "Windows 10" on Windows 11; the build number tells them apart.
+    let build: u32 = read("CurrentBuildNumber").and_then(|b| b.parse().ok()).unwrap_or(0);
+    let product = read("ProductName").unwrap_or_else(|| "Windows".into());
+    let product = if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product };
+    format!("{product} {} (build {build})", read("DisplayVersion").unwrap_or_default())
+}

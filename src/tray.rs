@@ -43,6 +43,7 @@ pub const NUDGE: f64 = 0.05;
 const ID_OPEN: usize = 10;
 const ID_AUTOSTART: usize = 11;
 const ID_EXIT: usize = 12;
+const ID_REPORT: usize = 13;
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 /// Result handed from the location thread to the window thread.
@@ -182,6 +183,7 @@ fn show_menu(hwnd: HWND) {
         let checked = if startup::enabled() { MF_CHECKED } else { 0 };
         add(MF_STRING | checked, ID_AUTOSTART, "Open when Windows starts", null_mut());
         add(MF_SEPARATOR, 0, "", null_mut());
+        add(MF_STRING, ID_REPORT, "Diagnostic report", null_mut());
         add(MF_STRING, ID_EXIT, "Exit", exit_icon);
 
         let mut pt: POINT = zeroed();
@@ -195,6 +197,7 @@ fn show_menu(hwnd: HWND) {
     match cmd {
         ID_OPEN => panel::show(),
         ID_AUTOSTART => app::act(Action::ToggleAutostart),
+        ID_REPORT => app::act(Action::Report),
         ID_EXIT => quit(),
         _ => {}
     }

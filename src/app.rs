@@ -32,6 +32,8 @@ pub enum Action {
     FadeStart(i32),
     FadeLength(i32),
     ToggleAutostart,
+    /// Save a diagnostic report and open it.
+    Report,
 }
 
 /// What clicking the line under "Switch automatically" does.
@@ -190,10 +192,6 @@ impl App {
         self.problems.set(&Problem::NoMonitor, missing);
     }
 
-    pub fn problems(&self) -> &[Problem] {
-        self.problems.all()
-    }
-
     fn schedule(&self) -> Option<Schedule> {
         Schedule::at(&self.cfg, &crate::platform::clock::now())
     }
@@ -261,6 +259,11 @@ impl App {
             Action::FadeLength(d) => {
                 self.cfg.fade_minutes = (self.cfg.fade_minutes + d).clamp(0, 240);
                 self.settings_changed();
+            }
+            Action::Report => {
+                if let Err(e) = crate::report::save_and_open(&self.cfg, self.problems.all()) {
+                    crate::problems::log(&format!("report: {e}"));
+                }
             }
             Action::ToggleAutostart => {
                 let failed = crate::platform::startup::set(!crate::platform::startup::enabled()).err().map(Problem::Startup);
