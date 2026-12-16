@@ -85,7 +85,7 @@ impl Settings {
             }
         };
         if s.latitude.is_none() || s.longitude.is_none() {
-            s.use_windows_location(crate::location::cached());
+            s.use_windows_location(crate::platform::location::cached());
         }
         s
     }
@@ -121,7 +121,7 @@ impl Settings {
     }
 
     /// Use a location from Windows unless the file sets one.
-    pub fn use_windows_location(&mut self, fix: Option<crate::location::Fix>) {
+    pub fn use_windows_location(&mut self, fix: Option<crate::platform::location::Fix>) {
         if !self.location_from_windows && self.latitude.is_some() && self.longitude.is_some() {
             return;
         }

@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, Action, LineAction};
 use crate::draw::{style_popup, Fonts, Frame, R};
-use crate::win::wide;
+use crate::platform::shell::wide;
 use layout::{layout, Hit, Page, PRESETS};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;

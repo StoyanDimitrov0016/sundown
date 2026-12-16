@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::Graphics::Gdi::*;
 
 use crate::icon::{self, MenuIcon};
-use crate::win::wide;
+use crate::platform::shell::wide;
 
 // Palette (0xRRGGBB), close to Windows 11 dark flyouts.
 pub const BG: u32 = 0x202020;

@@ -12,24 +12,19 @@
 //!   sundown install         copy to %LOCALAPPDATA%\Programs\Sundown and start it there
 
 mod app;
-mod autostart;
 mod config;
-mod ddc;
 mod draw;
-mod hotkeys;
 mod icon;
 mod light;
-mod location;
 mod osd;
 mod panel;
+mod platform;
 mod problems;
 mod schedule;
 mod sun;
 mod sync;
 mod svg;
-mod theme;
 mod tray;
-mod win;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -39,7 +34,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_
 
 use config::Settings;
 use schedule::{Phase, Schedule};
-use ddc::{Monitors, BRIGHTNESS, CONTRAST};
+use platform::location;
+use platform::monitor::{Monitors, BRIGHTNESS, CONTRAST};
+use platform::startup;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -99,7 +96,7 @@ fn cli(args: &[String]) -> i32 {
                 ),
                 _ => println!("location: unknown (run `sundown locate`)"),
             }
-            match Schedule::at(&cfg, &sun::now()) {
+            match Schedule::at(&cfg, &crate::platform::clock::now()) {
                 Some(s) => {
                     let h = sun::hhmm;
                     println!("sunrise {}  sunset {}", h(s.sunrise), h(s.sunset));
@@ -117,7 +114,7 @@ fn cli(args: &[String]) -> i32 {
                 None => println!("schedule off (no location yet)"),
             }
             println!("automatic: {}", cfg.auto);
-            println!("start with Windows: {}", autostart::enabled());
+            println!("start with Windows: {}", startup::enabled());
             0
         }
         "light" => {
@@ -186,7 +183,7 @@ fn install() -> i32 {
 
     // Close a running copy so its exe can be replaced.
     unsafe {
-        let class = win::wide(tray::WND_CLASS);
+        let class = platform::shell::wide(tray::WND_CLASS);
         for _ in 0..30 {
             let h = FindWindowW(class.as_ptr(), std::ptr::null());
             if h.is_null() {
@@ -219,9 +216,9 @@ fn install() -> i32 {
             }
         }
     }
-    let was_autostart = autostart::command().is_some();
+    let was_autostart = startup::command().is_some();
     if was_autostart {
-        if let Err(e) = autostart::set_for(Some(&target)) {
+        if let Err(e) = startup::set_for(Some(&target)) {
             eprintln!("warning: start with Windows still points at the old copy: {e}");
         }
     }

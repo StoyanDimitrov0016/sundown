@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Registry::{
 
 use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 
-use crate::win::wide;
+use crate::platform::shell::wide;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Sundown";

@@ -7,9 +7,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use crate::config::Settings;
-use crate::ddc::{Cmd, State};
-use crate::hotkeys;
-use crate::location::{self, Fix};
+use crate::platform::monitor::{Cmd, State};
+use crate::platform::hotkeys;
+use crate::platform::location::{self, Fix};
 use crate::problems::{Problem, Problems};
 use crate::schedule::{Autopilot, Phase, Schedule};
 use crate::sun;
@@ -195,7 +195,7 @@ impl App {
     }
 
     fn schedule(&self) -> Option<Schedule> {
-        Schedule::at(&self.cfg, &sun::now())
+        Schedule::at(&self.cfg, &crate::platform::clock::now())
     }
 
     /// Follow the schedule (called on a timer).
@@ -242,7 +242,7 @@ impl App {
                 self.pilot.resume();
                 self.tick();
             }
-            Action::OpenLocationSettings => crate::win::open("ms-settings:privacy-location"),
+            Action::OpenLocationSettings => crate::platform::shell::open("ms-settings:privacy-location"),
             Action::DayLevel(v) => {
                 self.cfg.day_level = (v * 100.0).round() as u32;
                 self.pilot.resume();
@@ -263,7 +263,7 @@ impl App {
                 self.settings_changed();
             }
             Action::ToggleAutostart => {
-                let failed = crate::autostart::set(!crate::autostart::enabled()).err().map(Problem::Startup);
+                let failed = crate::platform::startup::set(!crate::platform::startup::enabled()).err().map(Problem::Startup);
                 self.problems.set(&Problem::Startup(String::new()), failed);
             }
         }
@@ -377,7 +377,7 @@ impl App {
             night_level: self.cfg.night_level as f64 / 100.0,
             fade_start: self.cfg.fade_start_minutes,
             fade_minutes: self.cfg.fade_minutes,
-            autostart: crate::autostart::enabled(),
+            autostart: crate::platform::startup::enabled(),
             shortcut_keys,
             problem: self.problems.headline(),
         }
@@ -386,7 +386,7 @@ impl App {
 
 /// The day or night half of the cycle we're in, as positions along the arc.
 fn sky(s: &Schedule) -> Sky {
-    let now = sun::now();
+    let now = crate::platform::clock::now();
     let (rise, set, m, fm) = (s.sunrise, s.sunset, now.minute, now.fminute);
     let day_len = (set - rise).rem_euclid(1440).max(1);
     let since_rise = (m - rise).rem_euclid(1440);

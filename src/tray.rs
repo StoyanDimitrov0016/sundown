@@ -19,12 +19,13 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, Action, App};
-use crate::ddc::{self, Cmd, State};
-use crate::hotkeys::{self, Hotkey};
+use crate::platform::monitor::{self, Cmd, State};
+use crate::platform::hotkeys::{self, Hotkey};
 use crate::icon::{self, MenuIcon};
-use crate::location::{self, Fix};
-use crate::win::wide;
-use crate::{autostart, osd, panel, theme};
+use crate::platform::location::{self, Fix};
+use crate::platform::shell::wide;
+use crate::platform::{startup, theme};
+use crate::{osd, panel};
 
 pub const WND_CLASS: &str = "SundownWnd";
 const WM_TRAY: u32 = WM_APP + 1;
@@ -86,15 +87,15 @@ pub fn run() {
             move || { PostMessageW(h as HWND, msg, 0, 0); }
         };
         let state = Arc::new(Mutex::new(State { busy: true, ..State::default() }));
-        let monitor = ddc::spawn(state.clone(), post(WM_MONITOR));
-        app::init(App::new(monitor.clone(), state, post(WM_CHANGED)));
+        let worker = monitor::spawn(state.clone(), post(WM_MONITOR));
+        app::init(App::new(worker.clone(), state, post(WM_CHANGED)));
         app::with(|a| {
             let keys = hotkeys::register(hwnd, &a.settings().hotkeys);
             a.set_hotkeys(keys);
             a.tick();
         });
         // The worker was just started and cannot have stopped yet.
-        let _ = monitor.send(Cmd::Refresh);
+        let _ = worker.send(Cmd::Refresh);
         update_icon(NIM_ADD);
         locate(true);
         SetTimer(hwnd, TIMER_ID, TICK_MS, None);
@@ -178,7 +179,7 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING, ID_OPEN, "Open Sundown", open_icon);
         SetMenuDefaultItem(m, ID_OPEN as u32, 0);
-        let checked = if autostart::enabled() { MF_CHECKED } else { 0 };
+        let checked = if startup::enabled() { MF_CHECKED } else { 0 };
         add(MF_STRING | checked, ID_AUTOSTART, "Open when Windows starts", null_mut());
         add(MF_SEPARATOR, 0, "", null_mut());
         add(MF_STRING, ID_EXIT, "Exit", exit_icon);

@@ -1,10 +1,8 @@
-//! Local clock and sunrise/sunset (NOAA approximation, ~1 minute accuracy).
+//! Sunrise/sunset (NOAA approximation, ~1 minute accuracy).
 //! Everything is computed on this machine; no network lookups.
 
 use std::f64::consts::PI;
 
-use windows_sys::Win32::Foundation::SYSTEMTIME;
-use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 
 pub struct Now {
     pub year: i32,
@@ -18,7 +16,7 @@ pub struct Now {
     pub utc_offset: i32,
 }
 
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+pub(crate) fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y } as i64;
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -28,36 +26,11 @@ fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     era * 146097 + doe - 719468
 }
 
-fn total_minutes(t: &SYSTEMTIME) -> i64 {
-    days_from_civil(t.wYear as i32, t.wMonth as u32, t.wDay as u32) * 1440
-        + t.wHour as i64 * 60
-        + t.wMinute as i64
-}
-
 impl Now {
     /// "2026-12-16 18:05:42", for log lines.
     pub fn stamp(&self) -> String {
         let secs = ((self.fminute - self.minute as f64) * 60.0) as i32;
         format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", self.year, self.month, self.day, self.minute / 60, self.minute % 60, secs)
-    }
-}
-
-pub fn now() -> Now {
-    let (local, utc) = unsafe {
-        let mut l: SYSTEMTIME = std::mem::zeroed();
-        let mut u: SYSTEMTIME = std::mem::zeroed();
-        GetLocalTime(&mut l);
-        GetSystemTime(&mut u);
-        (l, u)
-    };
-    Now {
-        year: local.wYear as i32,
-        month: local.wMonth as u32,
-        day: local.wDay as u32,
-        minute: local.wHour as i32 * 60 + local.wMinute as i32,
-        fminute: (local.wHour as i32 * 60 + local.wMinute as i32) as f64
-            + (local.wSecond as f64 + local.wMilliseconds as f64 / 1000.0) / 60.0,
-        utc_offset: (total_minutes(&local) - total_minutes(&utc)) as i32,
     }
 }
 

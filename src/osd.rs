@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::draw::*;
 use crate::icon::MenuIcon;
-use crate::win::wide;
+use crate::platform::shell::wide;
 
 const HIDE_TIMER: usize = 1;
 const SHOW_MS: u32 = 1600;

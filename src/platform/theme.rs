@@ -6,7 +6,7 @@
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
-use crate::win::wide;
+use crate::platform::shell::wide;
 
 fn uxtheme(ordinal: usize) -> Option<unsafe extern "system" fn() -> isize> {
     unsafe {
