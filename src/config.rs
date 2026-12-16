@@ -34,12 +34,9 @@ pub struct Settings {
     /// True when the coordinates in use came from Windows, not this file.
     #[serde(skip)]
     pub location_from_windows: bool,
-    /// Why the file could not be read, if it couldn't.
+    /// Why the file could not be read, if it couldn't (it is then left alone).
     #[serde(skip)]
-    pub problem: Option<String>,
-    /// Why the last change could not be saved, if it couldn't.
-    #[serde(skip)]
-    pub unsaved: Option<String>,
+    pub unreadable: Option<String>,
 }
 
 impl Default for Settings {
@@ -57,8 +54,7 @@ impl Default for Settings {
             normal_contrast: 50,
             darkest_contrast: 20,
             location_from_windows: false,
-            problem: None,
-            unsaved: None,
+            unreadable: None,
         }
     }
 }
@@ -82,8 +78,9 @@ impl Settings {
         let mut s = match std::fs::read_to_string(path()) {
             Ok(text) => Self::parse(&text),
             Err(_) => {
-                let mut s = Settings::default();
-                s.save();
+                let s = Settings::default();
+                // First run: if this fails, the next change tries again and reports it.
+                let _ = s.save();
                 s
             }
         };
@@ -95,7 +92,7 @@ impl Settings {
 
     fn parse(text: &str) -> Settings {
         let mut s = serde_json::from_str::<Settings>(text)
-            .unwrap_or_else(|e| Settings { problem: Some(format!("settings.json: {e}")), ..Settings::default() });
+            .unwrap_or_else(|e| Settings { unreadable: Some(e.to_string()), ..Settings::default() });
         s.clamp();
         s
     }
@@ -109,13 +106,8 @@ impl Settings {
     }
 
     /// Write the file, keeping a hand-set location but not one from Windows.
-    /// A failure is kept in `unsaved` (shown in the panel) until a save works.
-    pub fn save(&mut self) {
-        self.unsaved = self.write().err().map(|e| format!("Couldn't save settings.json: {e}"));
-    }
-
-    fn write(&self) -> std::io::Result<()> {
-        if self.problem.is_some() {
+    pub fn save(&self) -> Result<(), String> {
+        if self.unreadable.is_some() {
             return Ok(()); // don't overwrite a file the user is fixing by hand
         }
         let mut out = self.clone();
@@ -123,8 +115,9 @@ impl Settings {
             out.latitude = None;
             out.longitude = None;
         }
-        let text = serde_json::to_string_pretty(&out).map_err(std::io::Error::other)?;
-        std::fs::write(path(), text + "\n")
+        // Plain data always serialises; only the write itself can fail.
+        let text = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?;
+        std::fs::write(path(), text + "\n").map_err(|e| e.to_string())
     }
 
     /// Use a location from Windows unless the file sets one.
@@ -153,13 +146,13 @@ mod tests {
         let s = Settings::parse(r#"{ "day_level": 60 }"#);
         assert_eq!(s.day_level, 60);
         assert_eq!(s.fade_minutes, 90);
-        assert!(s.problem.is_none());
+        assert!(s.unreadable.is_none());
     }
 
     #[test]
     fn broken_file_is_reported_not_overwritten() {
         let s = Settings::parse("{ day_level: 60 ");
-        assert!(s.problem.is_some());
+        assert!(s.unreadable.is_some());
     }
 
     #[test]

@@ -248,6 +248,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_MONITOR => {
+            app::with(App::monitor_checked);
             if OSD_PENDING.with(|p| p.replace(false)) {
                 osd::show(app::with(|a| a.light()).flatten(), "Light");
             }

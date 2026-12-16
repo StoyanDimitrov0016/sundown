@@ -22,6 +22,7 @@ mod light;
 mod location;
 mod osd;
 mod panel;
+mod problems;
 mod schedule;
 mod sun;
 mod sync;
@@ -88,8 +89,8 @@ fn cli(args: &[String]) -> i32 {
                 }
             }
             println!("settings: {}", config::path().display());
-            for p in cfg.problem.iter().chain(&cfg.unsaved) {
-                println!("problem: {p}");
+            if let Some(e) = &cfg.unreadable {
+                println!("problem: settings.json: {e}");
             }
             match (cfg.latitude, cfg.longitude) {
                 (Some(a), Some(o)) => println!(

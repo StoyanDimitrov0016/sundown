@@ -30,7 +30,8 @@ impl Hotkey {
 pub struct Registered {
     /// "Ctrl+Alt+Win", empty when shortcuts are off.
     pub label: String,
-    pub problems: Vec<String>,
+    /// Shortcuts another app already owns, e.g. "Ctrl+Alt+Win+Up".
+    pub taken: Vec<String>,
 }
 
 /// "ctrl+alt+win" -> (MOD_ flags, "Ctrl+Alt+Win"). Unknown words are ignored.
@@ -54,7 +55,7 @@ fn parse(spec: &str) -> (u32, String) {
 /// (Re)register the shortcuts on `hwnd`.
 pub fn register(hwnd: HWND, spec: &str) -> Registered {
     let (mods, label) = parse(spec);
-    let mut out = Registered { label, problems: Vec::new() };
+    let mut out = Registered { label, taken: Vec::new() };
     for i in 0..ALL.len() {
         unsafe { UnregisterHotKey(hwnd, i as i32 + 1) };
     }
@@ -64,7 +65,7 @@ pub fn register(hwnd: HWND, spec: &str) -> Registered {
     for (i, (key, vk, name)) in ALL.iter().enumerate() {
         let m = if *key == Hotkey::ToggleAuto { mods | MOD_NOREPEAT } else { mods };
         if unsafe { RegisterHotKey(hwnd, i as i32 + 1, m, *vk) } == 0 {
-            out.problems.push(format!("{}+{} is taken by another app", out.label, name));
+            out.taken.push(format!("{}+{}", out.label, name));
         }
     }
     out

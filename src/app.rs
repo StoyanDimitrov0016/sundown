@@ -10,6 +10,7 @@ use crate::config::Settings;
 use crate::ddc::{Cmd, State};
 use crate::hotkeys;
 use crate::location::{self, Fix};
+use crate::problems::{Problem, Problems};
 use crate::schedule::{Autopilot, Phase, Schedule};
 use crate::sun;
 
@@ -132,8 +133,7 @@ pub struct App {
     pilot: Autopilot,
     locating: Locating,
     hotkeys: hotkeys::Registered,
-    /// The last action that failed (e.g. the start-up entry couldn't be written).
-    failed: Option<String>,
+    problems: Problems,
     /// Tells the windows to redraw.
     changed: Box<dyn Fn()>,
 }
@@ -158,14 +158,17 @@ pub fn act(action: Action) {
 
 impl App {
     pub fn new(monitor: Sender<Cmd>, state: Arc<Mutex<State>>, changed: impl Fn() + 'static) -> App {
+        let cfg = Settings::load();
+        let mut problems = Problems::default();
+        problems.set(&Problem::SettingsUnreadable(String::new()), cfg.unreadable.clone().map(Problem::SettingsUnreadable));
         App {
-            cfg: Settings::load(),
+            cfg,
             monitor,
             state,
             pilot: Autopilot::default(),
             locating: Locating::Idle,
             hotkeys: hotkeys::Registered::default(),
-            failed: None,
+            problems,
             changed: Box::new(changed),
         }
     }
@@ -175,7 +178,20 @@ impl App {
     }
 
     pub fn set_hotkeys(&mut self, r: hotkeys::Registered) {
+        let taken = (!r.taken.is_empty()).then(|| Problem::ShortcutsTaken(r.taken.clone()));
+        self.problems.set(&Problem::ShortcutsTaken(Vec::new()), taken);
         self.hotkeys = r;
+    }
+
+    /// The monitor worker finished a pass: did any display answer?
+    pub fn monitor_checked(&mut self) {
+        let st = crate::sync::lock(&self.state).clone();
+        let missing = (!st.busy && st.ddc_monitors == 0).then_some(Problem::NoMonitor);
+        self.problems.set(&Problem::NoMonitor, missing);
+    }
+
+    pub fn problems(&self) -> &[Problem] {
+        self.problems.all()
     }
 
     fn schedule(&self) -> Option<Schedule> {
@@ -246,7 +262,10 @@ impl App {
                 self.cfg.fade_minutes = (self.cfg.fade_minutes + d).clamp(0, 240);
                 self.settings_changed();
             }
-            Action::ToggleAutostart => self.failed = crate::autostart::set(!crate::autostart::enabled()).err(),
+            Action::ToggleAutostart => {
+                let failed = crate::autostart::set(!crate::autostart::enabled()).err().map(Problem::Startup);
+                self.problems.set(&Problem::Startup(String::new()), failed);
+            }
         }
         (self.changed)();
     }
@@ -260,7 +279,8 @@ impl App {
     }
 
     fn settings_changed(&mut self) {
-        self.cfg.save();
+        let failed = self.cfg.save().err().map(Problem::SettingsUnsaved);
+        self.problems.set(&Problem::SettingsUnsaved(String::new()), failed);
         self.pilot.resume();
         self.tick();
     }
@@ -285,11 +305,15 @@ impl App {
         match result {
             Ok(f) => {
                 self.locating = Locating::Idle;
+                self.problems.set(&Problem::Location(String::new()), None);
                 self.cfg.use_windows_location(Some(f));
                 self.tick();
             }
             // Keep using a cached location if there is one; just remember why it failed.
-            Err(e) => self.locating = Locating::Failed(e),
+            Err(e) => {
+                self.problems.set(&Problem::Location(String::new()), Some(Problem::Location(e.clone())));
+                self.locating = Locating::Failed(e);
+            }
         }
         (self.changed)();
     }
@@ -342,7 +366,6 @@ impl App {
     pub fn view(&self) -> View {
         let sch = self.schedule();
         let line = self.auto_line(sch.as_ref());
-        let problem = self.cfg.problem.iter().chain(&self.cfg.unsaved).chain(&self.failed).chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
         let shortcut_keys = self.hotkeys.label.split('+').filter(|k| !k.is_empty()).map(String::from).collect();
         View {
             sky: sch.as_ref().map(sky),
@@ -356,7 +379,7 @@ impl App {
             fade_minutes: self.cfg.fade_minutes,
             autostart: crate::autostart::enabled(),
             shortcut_keys,
-            problem,
+            problem: self.problems.headline(),
         }
     }
 }

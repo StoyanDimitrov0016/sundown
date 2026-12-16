@@ -34,6 +34,14 @@ fn total_minutes(t: &SYSTEMTIME) -> i64 {
         + t.wMinute as i64
 }
 
+impl Now {
+    /// "2026-12-16 18:05:42", for log lines.
+    pub fn stamp(&self) -> String {
+        let secs = ((self.fminute - self.minute as f64) * 60.0) as i32;
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", self.year, self.month, self.day, self.minute / 60, self.minute % 60, secs)
+    }
+}
+
 pub fn now() -> Now {
     let (local, utc) = unsafe {
         let mut l: SYSTEMTIME = std::mem::zeroed();
