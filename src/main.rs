@@ -22,6 +22,7 @@ mod osd;
 mod panel;
 mod schedule;
 mod sun;
+mod sync;
 mod svg;
 mod theme;
 mod tray;

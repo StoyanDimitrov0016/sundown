@@ -285,7 +285,7 @@ impl App {
     // --- what the windows show ----------------------------------------------
 
     pub fn light(&self) -> Option<f64> {
-        let st = self.state.lock().unwrap();
+        let st = crate::sync::lock(&self.state);
         Some(self.cfg.scale().light_for(st.b?, st.c?))
     }
 

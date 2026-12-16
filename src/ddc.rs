@@ -117,7 +117,7 @@ pub fn spawn(state: Arc<Mutex<State>>, notify: impl Fn() + Send + 'static) -> Se
             while let Ok(c) = rx.try_recv() {
                 cmds.push(c);
             }
-            state.lock().unwrap().busy = true;
+            crate::sync::lock(&state).busy = true;
 
             let mons = Monitors::open();
             // Read every monitor that speaks DDC/CI.
@@ -129,7 +129,7 @@ pub fn spawn(state: Arc<Mutex<State>>, notify: impl Fn() + Send + 'static) -> Se
                 }
             }
 
-            let mut st = state.lock().unwrap().clone();
+            let mut st = crate::sync::lock(&state).clone();
             st.ddc_monitors = capable.len();
             if let Some(&(_, (b0, bmax), (c0, cmax))) = capable.first() {
                 let (mut b, mut c) = (b0 as i64, c0 as i64);
@@ -161,7 +161,7 @@ pub fn spawn(state: Arc<Mutex<State>>, notify: impl Fn() + Send + 'static) -> Se
                 st.c = None;
             }
             st.busy = false;
-            *state.lock().unwrap() = st;
+            *crate::sync::lock(&state) = st;
             notify();
         }
     });

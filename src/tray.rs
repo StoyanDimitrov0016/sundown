@@ -121,7 +121,7 @@ fn locate(force: bool) {
     }
     let hwnd = HWND_.with(Cell::get) as isize;
     std::thread::spawn(move || {
-        *LOCATION_RESULT.lock().unwrap() = Some(location::detect());
+        *crate::sync::lock(&LOCATION_RESULT) = Some(location::detect());
         unsafe { PostMessageW(hwnd as HWND, WM_LOCATION, 0, 0) };
     });
 }
@@ -241,7 +241,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_LOCATION => {
-            if let Some(r) = LOCATION_RESULT.lock().unwrap().take() {
+            if let Some(r) = crate::sync::lock(&LOCATION_RESULT).take() {
                 app::with(|a| a.located(r));
             }
             0
