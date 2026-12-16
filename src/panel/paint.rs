@@ -35,6 +35,16 @@ pub unsafe fn page(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     }
 }
 
+/// The × at the top right of both pages.
+fn close_button(c: &mut Canvas, l: &Layout, ui: &Ui) {
+    let s = l.s;
+    if ui.hover == Hit::Close {
+        c.rrect(l.close, 6.0 * s, CARD);
+    }
+    let z = (18.0 * s).round();
+    c.icon(MenuIcon::Close, l.close.x + (l.close.w - z) / 2.0, l.close.y + (l.close.h - z) / 2.0, z);
+}
+
 fn icon_box(row: R, s: f64) -> (f64, f64, f64) {
     let size = (20.0 * s).round();
     (16.0 * s, row.y + (row.h - size) / 2.0, size)
@@ -71,6 +81,7 @@ unsafe fn main(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) {
         c.icon(MenuIcon::Settings, x, y, z);
         let cz = (16.0 * s).round();
         c.icon(MenuIcon::ChevronRight, m.settings.x + m.settings.w - cz - 8.0 * s, m.settings.y + (m.settings.h - cz) / 2.0, cz);
+        close_button(&mut c, l, ui);
     }
     let dc = f.dc;
     text(dc, fonts.title, "Sundown", l.header, TEXT, DT_LEFT);
@@ -215,6 +226,7 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
         }
         let (x, y, z) = icon_box(st.exit, s);
         c.icon(MenuIcon::Exit, x, y, z);
+        close_button(&mut c, l, ui);
     }
     let dc = f.dc;
     text(dc, fonts.title, "Settings", header_text, TEXT, DT_LEFT);
@@ -230,8 +242,9 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     if let Some(p) = &v.problem {
         wrapped_text(dc, fonts.small, p, st.info, ACCENT);
     }
+    // Quieter than the other rows: stopping the app is the rare action.
     let (x, _, z) = icon_box(st.exit, s);
-    text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, TEXT, DT_LEFT);
+    text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, SUBTEXT, DT_LEFT);
 }
 
 unsafe fn slider_label(dc: HDC, fonts: &Fonts, sl: Slider, name: &str, value: &str) {
@@ -346,7 +359,7 @@ mod tests {
             let mut c = Check { dc, l: &l, dpi, problems: Vec::new() };
             let (m, st) = (&l.main, &l.settings);
 
-            c.fit(fonts.title, &["Sundown"], l.header);
+            c.fit(fonts.title, &["Sundown"], R { w: l.close.x - l.header.x, ..l.header });
             c.fit(fonts.title, &["Settings"], R { w: l.header.w - 22.0 * s, ..l.header });
             let inner = R { w: m.sky.w - 24.0 * s, ..m.sky };
             for k in ["Sunrise", "Sunset"] {

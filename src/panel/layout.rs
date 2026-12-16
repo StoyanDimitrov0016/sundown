@@ -36,6 +36,7 @@ pub enum Hit {
     FadeLengthMinus,
     FadeLengthPlus,
     Autostart,
+    Close,
     Exit,
 }
 
@@ -91,6 +92,7 @@ pub struct Settings {
     pub autostart: SwitchRow,
     /// A problem with settings or shortcuts, if there is one.
     pub info: R,
+    /// Stops the app entirely (the × only hides the panel).
     pub exit: R,
 }
 
@@ -103,6 +105,8 @@ pub struct Layout {
     pub header: R,
     /// "‹ Settings" click area.
     pub back: R,
+    /// The × that hides the panel, top right on both pages.
+    pub close: R,
     pub main: Main,
     pub settings: Settings,
 }
@@ -215,6 +219,7 @@ pub fn layout(dpi: u32) -> Layout {
         s,
         header,
         back: R { x: 6.0 * s, y: header.y - 2.0 * s, w: 120.0 * s, h: header.h + 4.0 * s },
+        close: R { x: (WIDTH - 8.0 - 32.0) * s, y: header.y - 2.0 * s, w: 32.0 * s, h: 32.0 * s },
         main,
         settings,
     }
@@ -226,12 +231,13 @@ impl Layout {
         let st = &self.settings;
         let candidates: Vec<(R, Hit)> = match page {
             Page::Main => {
-                let mut v = vec![(m.light.grab, Hit::Light)];
+                let mut v = vec![(self.close, Hit::Close), (m.light.grab, Hit::Light)];
                 v.extend(m.presets.iter().enumerate().map(|(i, r)| (*r, Hit::Preset(i))));
                 v.extend([(m.auto.sub, Hit::AutoLine), (m.auto.row, Hit::Auto), (m.settings, Hit::OpenSettings)]);
                 v
             }
             Page::Settings => vec![
+                (self.close, Hit::Close),
                 (self.back, Hit::Back),
                 (st.day.grab, Hit::DayLevel),
                 (st.night.grab, Hit::NightLevel),
@@ -286,5 +292,8 @@ mod tests {
         assert!(l.hit(Page::Settings, x, y) == Hit::FadeLengthPlus);
         let (x, y) = c(m.auto.sub);
         assert!(l.hit(Page::Main, x, y) == Hit::AutoLine);
+        let (x, y) = c(l.close);
+        assert!(l.hit(Page::Main, x, y) == Hit::Close && l.hit(Page::Settings, x, y) == Hit::Close);
+        assert!(l.close.x >= l.back.x + l.back.w, "close and back don't overlap");
     }
 }

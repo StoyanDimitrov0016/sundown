@@ -207,6 +207,7 @@ fn click(h: Hit) {
         Hit::FadeLengthMinus => app::act(Action::FadeLength(-FADE_STEP)),
         Hit::FadeLengthPlus => app::act(Action::FadeLength(FADE_STEP)),
         Hit::Autostart => app::act(Action::ToggleAutostart),
+        Hit::Close => hide(),
         Hit::Exit => {
             hide();
             crate::tray::quit();

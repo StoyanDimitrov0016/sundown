@@ -122,6 +122,7 @@ pub enum MenuIcon {
     Auto,
     Settings,
     Exit,
+    Close,
     ChevronLeft,
     ChevronRight,
     ArrowUp,
@@ -157,6 +158,7 @@ pub fn shape(kind: MenuIcon, x: f64, y: f64, s: f64) -> (f64, u32) {
         MenuIcon::Auto => (outline(Outline::Clock, x, y, s), 0x8AB4F8),
         MenuIcon::Settings => (outline(Outline::Settings, x, y, s), 0xC4C7C5),
         MenuIcon::Exit => (outline(Outline::Power, x, y, s), 0xF28B82),
+        MenuIcon::Close => (outline(Outline::X, x, y, s), 0xC4C7C5),
         MenuIcon::ChevronLeft => (outline(Outline::ChevronLeft, x, y, s), 0xFFFFFF),
         MenuIcon::ChevronRight => (outline(Outline::ChevronRight, x, y, s), 0xA8A8A8),
         MenuIcon::ArrowUp => (outline(Outline::ArrowUp, x, y, s), 0xE6E6E6),
@@ -216,10 +218,11 @@ enum Outline {
     ChevronRight,
     ArrowUp,
     ArrowDown,
+    X,
 }
 
 /// SVG path data, in `Outline` order.
-const OUTLINES: [&str; 7] = [
+const OUTLINES: [&str; 8] = [
     // settings
     "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
     "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04",                // power
@@ -228,6 +231,7 @@ const OUTLINES: [&str; 7] = [
     "M9 18 15 12 9 6",                                      // chevron-right
     "M5 12l7-7 7 7 M12 19V5",                               // arrow-up
     "M12 5v14 M19 12l-7 7-7-7",                             // arrow-down
+    "M18 6 6 18 M6 6l12 12",                                // x
 ];
 
 fn parsed() -> &'static [Lines] {
