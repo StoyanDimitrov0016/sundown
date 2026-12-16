@@ -8,6 +8,8 @@ use windows_sys::Win32::System::Registry::{
     KEY_READ, KEY_WRITE, REG_SZ,
 };
 
+use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+
 use crate::win::wide;
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -17,19 +19,28 @@ fn command_for(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
 }
 
-fn this_exe() -> PathBuf {
-    std::env::current_exe().unwrap_or_default()
+fn this_exe() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| format!("can't find this program's path: {e}"))
 }
 
-fn open_key(access: u32) -> Option<HKEY> {
+/// Registry calls return a Win32 error code; 0 is success.
+fn check(code: u32, what: &str) -> Result<(), String> {
+    match code {
+        0 => Ok(()),
+        c => Err(format!("{what} failed (Windows error {c})")),
+    }
+}
+
+fn open_key(access: u32) -> Result<HKEY, String> {
     let mut key: HKEY = null_mut();
-    let ok = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, wide(RUN_KEY).as_ptr(), 0, access, &mut key) } == 0;
-    ok.then_some(key)
+    check(unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, wide(RUN_KEY).as_ptr(), 0, access, &mut key) }, "opening the Run key")?;
+    Ok(key)
 }
 
 /// The command Windows runs for us at sign-in, if any (possibly an older copy).
 pub fn command() -> Option<String> {
-    let key = open_key(KEY_READ)?;
+    // Missing key or value both mean "not set up", which is what None says.
+    let key = open_key(KEY_READ).ok()?;
     let mut buf = [0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
     let ok = unsafe {
@@ -41,26 +52,33 @@ pub fn command() -> Option<String> {
 
 /// True when Windows starts this very executable at sign-in.
 pub fn enabled() -> bool {
-    command().is_some_and(|c| c.eq_ignore_ascii_case(&command_for(&this_exe())))
+    match (command(), this_exe()) {
+        (Some(c), Ok(exe)) => c.eq_ignore_ascii_case(&command_for(&exe)),
+        _ => false,
+    }
 }
 
-pub fn set(on: bool) {
-    set_for(on.then(this_exe).as_deref());
+pub fn set(on: bool) -> Result<(), String> {
+    let exe = if on { Some(this_exe()?) } else { None };
+    set_for(exe.as_deref())
 }
 
 /// Start `exe` at sign-in, or nothing (None).
-pub fn set_for(exe: Option<&Path>) {
-    let Some(key) = open_key(KEY_WRITE) else { return };
-    unsafe {
+pub fn set_for(exe: Option<&Path>) -> Result<(), String> {
+    let key = open_key(KEY_WRITE)?;
+    let result = unsafe {
         match exe {
             Some(p) => {
                 let v = wide(&command_for(p));
-                RegSetValueExW(key, wide(RUN_VALUE).as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+                let bytes = (v.len() * 2) as u32;
+                check(RegSetValueExW(key, wide(RUN_VALUE).as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, bytes), "saving the start-up entry")
             }
-            None => {
-                RegDeleteValueW(key, wide(RUN_VALUE).as_ptr());
-            }
+            None => match RegDeleteValueW(key, wide(RUN_VALUE).as_ptr()) {
+                ERROR_FILE_NOT_FOUND => Ok(()), // already off
+                c => check(c, "removing the start-up entry"),
+            },
         }
-        RegCloseKey(key);
-    }
+    };
+    unsafe { RegCloseKey(key) };
+    result
 }

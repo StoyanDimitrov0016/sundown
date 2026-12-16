@@ -193,7 +193,13 @@ fn install() -> i32 {
     }
     std::thread::sleep(Duration::from_millis(300));
 
-    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            eprintln!("can't find this program's path: {e}");
+            return 1;
+        }
+    };
     if let Err(e) = std::fs::copy(&exe, &target) {
         eprintln!("cannot copy to {}: {e}", target.display());
         return 1;
@@ -202,12 +208,17 @@ fn install() -> i32 {
     for f in ["settings.json", "location.cache"] {
         let (from, to) = (source_dir.join(f), target_dir.join(f));
         if from.exists() && !to.exists() {
-            let _ = std::fs::copy(&from, &to);
+            // Not fatal: the app recreates both (defaults, and a fresh location lookup).
+            if let Err(e) = std::fs::copy(&from, &to) {
+                eprintln!("warning: couldn't copy {f}: {e}");
+            }
         }
     }
     let was_autostart = autostart::command().is_some();
     if was_autostart {
-        autostart::set_for(Some(&target));
+        if let Err(e) = autostart::set_for(Some(&target)) {
+            eprintln!("warning: start with Windows still points at the old copy: {e}");
+        }
     }
     match std::process::Command::new(&target).current_dir(&target_dir).spawn() {
         Ok(_) => {

@@ -132,6 +132,8 @@ pub struct App {
     pilot: Autopilot,
     locating: Locating,
     hotkeys: hotkeys::Registered,
+    /// The last action that failed (e.g. the start-up entry couldn't be written).
+    failed: Option<String>,
     /// Tells the windows to redraw.
     changed: Box<dyn Fn()>,
 }
@@ -163,6 +165,7 @@ impl App {
             pilot: Autopilot::default(),
             locating: Locating::Idle,
             hotkeys: hotkeys::Registered::default(),
+            failed: None,
             changed: Box::new(changed),
         }
     }
@@ -234,7 +237,7 @@ impl App {
                 self.cfg.fade_minutes = (self.cfg.fade_minutes + d).clamp(0, 240);
                 self.settings_changed();
             }
-            Action::ToggleAutostart => crate::autostart::set(!crate::autostart::enabled()),
+            Action::ToggleAutostart => self.failed = crate::autostart::set(!crate::autostart::enabled()).err(),
         }
         (self.changed)();
     }
@@ -330,7 +333,7 @@ impl App {
     pub fn view(&self) -> View {
         let sch = self.schedule();
         let line = self.auto_line(sch.as_ref());
-        let problem = self.cfg.problem.iter().chain(&self.cfg.unsaved).chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
+        let problem = self.cfg.problem.iter().chain(&self.cfg.unsaved).chain(&self.failed).chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
         let shortcut_keys = self.hotkeys.label.split('+').filter(|k| !k.is_empty()).map(String::from).collect();
         View {
             sky: sch.as_ref().map(sky),
