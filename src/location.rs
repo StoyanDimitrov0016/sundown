@@ -44,6 +44,7 @@ pub fn cached() -> Option<Fix> {
 }
 
 fn save(f: &Fix) {
+    // Only a speed-up for the next start: without it we simply ask Windows again.
     let _ = std::fs::write(cache_path(), format!("{:.4} {:.4} {}\n", f.lat, f.lon, f.at));
 }
 
@@ -51,6 +52,8 @@ fn save(f: &Fix) {
 /// Call from a background thread.
 pub fn detect() -> Result<Fix, String> {
     unsafe {
+        // S_FALSE (already initialised) is fine on this thread, and a real
+        // failure surfaces as an error from the Geolocator calls below.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let access = Geolocator::RequestAccessAsync()
@@ -60,6 +63,7 @@ pub fn detect() -> Result<Fix, String> {
         return Err("location is turned off in Windows settings".into());
     }
     let g = Geolocator::new().map_err(|e| e.message().to_string())?;
+    // Default is what a new Geolocator already uses; this only states it.
     let _ = g.SetDesiredAccuracy(PositionAccuracy::Default);
     // Accept a position up to an hour old; give up after 30 s. (TimeSpan is in 100 ns units.)
     let hour = TimeSpan { duration: 3600 * 10_000_000 };

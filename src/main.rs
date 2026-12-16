@@ -51,6 +51,8 @@ fn main() {
 }
 
 macro_rules! println {
+    // Unlike std's println!, don't panic when the output pipe closes early
+    // (`sundown status | head`): there is nobody left to read the error.
     ($($t:tt)*) => {{ use std::io::Write; let _ = writeln!(std::io::stdout(), $($t)*); }};
 }
 

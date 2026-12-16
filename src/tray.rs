@@ -93,6 +93,7 @@ pub fn run() {
             a.set_hotkeys(keys);
             a.tick();
         });
+        // The worker was just started and cannot have stopped yet.
         let _ = monitor.send(Cmd::Refresh);
         update_icon(NIM_ADD);
         locate(true);

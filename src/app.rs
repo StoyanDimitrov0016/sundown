@@ -190,15 +190,24 @@ impl App {
         let Some(sch) = self.schedule() else { return };
         let scale = self.cfg.scale();
         if let Some((b, c)) = self.pilot.tick(&sch, |v| scale.to_monitor(v)) {
-            let _ = self.monitor.send(Cmd::Set { b: Some(b), c: Some(c) });
+            self.send(Cmd::Set { b: Some(b), c: Some(c) });
         }
     }
 
     /// Re-read the monitor and re-apply the schedule (after sleep).
     pub fn wake(&mut self) {
-        let _ = self.monitor.send(Cmd::Refresh);
+        self.send(Cmd::Refresh);
         self.pilot.resume();
         self.tick();
+    }
+
+    /// Queue work for the monitor worker. Sending only fails once the worker
+    /// has stopped, and it stops only when the process exits (release builds
+    /// abort on panic), so there is nobody left to tell.
+    fn send(&self, cmd: Cmd) {
+        if self.monitor.send(cmd).is_err() {
+            debug_assert!(false, "monitor worker stopped while the app is running");
+        }
     }
 
     pub fn act(&mut self, action: Action) {
@@ -247,7 +256,7 @@ impl App {
         if self.cfg.auto {
             self.pilot.pause(self.schedule().as_ref());
         }
-        let _ = self.monitor.send(cmd);
+        self.send(cmd);
     }
 
     fn settings_changed(&mut self) {
