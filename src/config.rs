@@ -37,6 +37,9 @@ pub struct Settings {
     /// Why the file could not be read, if it couldn't.
     #[serde(skip)]
     pub problem: Option<String>,
+    /// Why the last change could not be saved, if it couldn't.
+    #[serde(skip)]
+    pub unsaved: Option<String>,
 }
 
 impl Default for Settings {
@@ -55,6 +58,7 @@ impl Default for Settings {
             darkest_contrast: 20,
             location_from_windows: false,
             problem: None,
+            unsaved: None,
         }
     }
 }
@@ -78,7 +82,7 @@ impl Settings {
         let mut s = match std::fs::read_to_string(path()) {
             Ok(text) => Self::parse(&text),
             Err(_) => {
-                let s = Settings::default();
+                let mut s = Settings::default();
                 s.save();
                 s
             }
@@ -105,18 +109,22 @@ impl Settings {
     }
 
     /// Write the file, keeping a hand-set location but not one from Windows.
-    pub fn save(&self) {
+    /// A failure is kept in `unsaved` (shown in the panel) until a save works.
+    pub fn save(&mut self) {
+        self.unsaved = self.write().err().map(|e| format!("Couldn't save settings.json: {e}"));
+    }
+
+    fn write(&self) -> std::io::Result<()> {
         if self.problem.is_some() {
-            return; // don't overwrite a file the user is fixing by hand
+            return Ok(()); // don't overwrite a file the user is fixing by hand
         }
         let mut out = self.clone();
         if out.location_from_windows {
             out.latitude = None;
             out.longitude = None;
         }
-        if let Ok(text) = serde_json::to_string_pretty(&out) {
-            let _ = std::fs::write(path(), text + "\n");
-        }
+        let text = serde_json::to_string_pretty(&out).map_err(std::io::Error::other)?;
+        std::fs::write(path(), text + "\n")
     }
 
     /// Use a location from Windows unless the file sets one.

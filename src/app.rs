@@ -330,7 +330,7 @@ impl App {
     pub fn view(&self) -> View {
         let sch = self.schedule();
         let line = self.auto_line(sch.as_ref());
-        let problem = self.cfg.problem.iter().chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
+        let problem = self.cfg.problem.iter().chain(&self.cfg.unsaved).chain(&self.hotkeys.problems).next().map(|p| format!("Problem: {p}"));
         let shortcut_keys = self.hotkeys.label.split('+').filter(|k| !k.is_empty()).map(String::from).collect();
         View {
             sky: sch.as_ref().map(sky),

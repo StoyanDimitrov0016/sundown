@@ -84,7 +84,7 @@ fn cli(args: &[String]) -> i32 {
                 }
             }
             println!("settings: {}", config::path().display());
-            if let Some(p) = &cfg.problem {
+            for p in cfg.problem.iter().chain(&cfg.unsaved) {
                 println!("problem: {p}");
             }
             match (cfg.latitude, cfg.longitude) {
