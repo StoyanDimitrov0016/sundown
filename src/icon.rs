@@ -154,13 +154,13 @@ pub fn shape(kind: MenuIcon, x: f64, y: f64, s: f64) -> (f64, u32) {
             0xB8C8FF,
         ),
         // Outline icons: Lucide's own paths (24-unit grid, 2-unit round strokes).
-        MenuIcon::Auto => (lucide(&LUCIDE_CLOCK, LUCIDE_CLOCK_D, x, y, s), 0x8AB4F8),
-        MenuIcon::Settings => (lucide(&LUCIDE_SETTINGS, LUCIDE_SETTINGS_D, x, y, s), 0xC4C7C5),
-        MenuIcon::Exit => (lucide(&LUCIDE_POWER, LUCIDE_POWER_D, x, y, s), 0xF28B82),
-        MenuIcon::ChevronLeft => (lucide(&LUCIDE_CHEVRON_LEFT, LUCIDE_CHEVRON_LEFT_D, x, y, s), 0xFFFFFF),
-        MenuIcon::ChevronRight => (lucide(&LUCIDE_CHEVRON_RIGHT, LUCIDE_CHEVRON_RIGHT_D, x, y, s), 0xA8A8A8),
-        MenuIcon::ArrowUp => (lucide(&LUCIDE_ARROW_UP, LUCIDE_ARROW_UP_D, x, y, s), 0xE6E6E6),
-        MenuIcon::ArrowDown => (lucide(&LUCIDE_ARROW_DOWN, LUCIDE_ARROW_DOWN_D, x, y, s), 0xE6E6E6),
+        MenuIcon::Auto => (outline(Outline::Clock, x, y, s), 0x8AB4F8),
+        MenuIcon::Settings => (outline(Outline::Settings, x, y, s), 0xC4C7C5),
+        MenuIcon::Exit => (outline(Outline::Power, x, y, s), 0xF28B82),
+        MenuIcon::ChevronLeft => (outline(Outline::ChevronLeft, x, y, s), 0xFFFFFF),
+        MenuIcon::ChevronRight => (outline(Outline::ChevronRight, x, y, s), 0xA8A8A8),
+        MenuIcon::ArrowUp => (outline(Outline::ArrowUp, x, y, s), 0xE6E6E6),
+        MenuIcon::ArrowDown => (outline(Outline::ArrowDown, x, y, s), 0xE6E6E6),
     }
 }
 
@@ -200,31 +200,46 @@ pub fn menu_bitmap(kind: MenuIcon) -> HBITMAP {
 
 // ---------------------------------------------------------------------------
 // Lucide icons (https://lucide.dev, ISC licence), drawn from their SVG paths.
+// They are built into the program, so they are parsed once and trusted: the
+// test below proves every one parses, which makes the `expect` unreachable.
 
 use std::sync::OnceLock;
 
 use crate::svg::{self, Lines};
 
-const LUCIDE_SETTINGS_D: &str = "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0";
-const LUCIDE_POWER_D: &str = "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04";
-const LUCIDE_CHEVRON_LEFT_D: &str = "M15 18 9 12 15 6";
-const LUCIDE_CHEVRON_RIGHT_D: &str = "M9 18 15 12 9 6";
-const LUCIDE_ARROW_UP_D: &str = "M5 12l7-7 7 7 M12 19V5";
-const LUCIDE_ARROW_DOWN_D: &str = "M12 5v14 M19 12l-7 7-7-7";
-const LUCIDE_CLOCK_D: &str = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2";
-static LUCIDE_SETTINGS: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_POWER: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_CLOCK: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_CHEVRON_LEFT: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_CHEVRON_RIGHT: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_ARROW_UP: OnceLock<Lines> = OnceLock::new();
-static LUCIDE_ARROW_DOWN: OnceLock<Lines> = OnceLock::new();
+#[derive(Clone, Copy)]
+enum Outline {
+    Settings,
+    Power,
+    Clock,
+    ChevronLeft,
+    ChevronRight,
+    ArrowUp,
+    ArrowDown,
+}
 
-/// Coverage at pixel (x, y) of an s-px icon for a Lucide path (cached per icon).
-/// The paths are constants checked by `every_lucide_path_parses`; if one were
-/// ever broken the icon would be left blank rather than crash the tray.
-fn lucide(cache: &OnceLock<Lines>, d: &str, x: f64, y: f64, s: f64) -> f64 {
-    svg::stroke(cache.get_or_init(|| svg::flatten(d).unwrap_or_default()), 24.0, 2.0, x, y, s)
+/// SVG path data, in `Outline` order.
+const OUTLINES: [&str; 7] = [
+    // settings
+    "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+    "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04",                // power
+    "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2", // clock
+    "M15 18 9 12 15 6",                                     // chevron-left
+    "M9 18 15 12 9 6",                                      // chevron-right
+    "M5 12l7-7 7 7 M12 19V5",                               // arrow-up
+    "M12 5v14 M19 12l-7 7-7-7",                             // arrow-down
+];
+
+fn parsed() -> &'static [Lines] {
+    static PARSED: OnceLock<Vec<Lines>> = OnceLock::new();
+    PARSED.get_or_init(|| {
+        OUTLINES.iter().map(|d| svg::flatten(d).expect("built-in icon paths are valid (tested)")).collect()
+    })
+}
+
+/// Coverage at pixel (x, y) of an s-px icon: Lucide's 2-unit stroke on a 24-unit grid.
+fn outline(icon: Outline, x: f64, y: f64, s: f64) -> f64 {
+    svg::stroke(&parsed()[icon as usize], 24.0, 2.0, x, y, s)
 }
 
 #[cfg(test)]
@@ -232,9 +247,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_lucide_path_parses() {
-        for d in [LUCIDE_SETTINGS_D, LUCIDE_POWER_D, LUCIDE_CLOCK_D, LUCIDE_CHEVRON_LEFT_D,
-                  LUCIDE_CHEVRON_RIGHT_D, LUCIDE_ARROW_UP_D, LUCIDE_ARROW_DOWN_D] {
+    fn every_built_in_outline_parses() {
+        for d in OUTLINES {
             let lines = svg::flatten(d).unwrap_or_else(|e| panic!("{d}: {e}"));
             assert!(lines.iter().all(|l| l.len() >= 2), "{d}: empty stroke");
         }
