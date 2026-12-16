@@ -43,3 +43,7 @@ Each module has one job and a small interface. Run `cargo test` for the unit tes
 | `osd` | The shortcut popup. |
 | `hotkeys`, `autostart`, `theme`, `win` | Shortcuts, the Run registry value, dark menus, small Win32 helpers. |
 | `draw`, `icon`, `svg` | Software drawing, the icons, and the SVG path flattening the Lucide icons use. |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The outline icons are from [Lucide](https://lucide.dev) (ISC).
