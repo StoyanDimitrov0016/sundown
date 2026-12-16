@@ -1,4 +1,6 @@
 #![windows_subsystem = "windows"]
+// Errors are handled or explicitly ignored with a reason, never unwrapped.
+#![deny(clippy::unwrap_used)]
 //! Sundown: a tiny tray app that sets the monitor's light over DDC/CI
 //! and fades it after sunset.
 //!
