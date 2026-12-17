@@ -10,8 +10,10 @@ name = "sundown"
 path = "src/main.rs"
 
 [dependencies]
+chrono = { version = "0.4.46", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sunrise = "3.0.0"
 windows = { version = "0.101.0", features = ["Devices_Geolocation", "Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [dependencies.windows-sys]

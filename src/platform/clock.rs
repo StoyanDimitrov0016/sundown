@@ -3,12 +3,14 @@
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 
-use crate::sun::{days_from_civil, Now};
+use chrono::{Datelike, NaiveDate};
 
+use crate::sun::Now;
+
+/// Minutes since 0001-01-01, to subtract local from UTC time.
 fn total_minutes(t: &SYSTEMTIME) -> i64 {
-    days_from_civil(t.wYear as i32, t.wMonth as u32, t.wDay as u32) * 1440
-        + t.wHour as i64 * 60
-        + t.wMinute as i64
+    let days = NaiveDate::from_ymd_opt(t.wYear as i32, t.wMonth as u32, t.wDay as u32).map_or(0, |d| d.num_days_from_ce());
+    days as i64 * 1440 + t.wHour as i64 * 60 + t.wMinute as i64
 }
 
 pub fn now() -> Now {

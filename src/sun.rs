@@ -1,8 +1,9 @@
-//! Sunrise/sunset (NOAA approximation, ~1 minute accuracy).
+//! Sunrise and sunset times (the `sunrise` crate does the astronomy), the
+//! local clock reading they're based on, and how times are written.
 //! Everything is computed on this machine; no network lookups.
 
-use std::f64::consts::PI;
-
+use chrono::NaiveDate;
+use sunrise::{Coordinates, SolarDay, SolarEvent};
 
 pub struct Now {
     pub year: i32,
@@ -16,16 +17,6 @@ pub struct Now {
     pub utc_offset: i32,
 }
 
-pub(crate) fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y } as i64;
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = m as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-
 impl Now {
     /// "2026-12-16 18:05:42", for log lines.
     pub fn stamp(&self) -> String {
@@ -37,24 +28,14 @@ impl Now {
 /// Sunrise and sunset for the given local date, in local minutes since midnight
 /// (may fall outside 0..1440 at extreme offsets). None during polar day/night.
 pub fn sun_times(now: &Now, lat: f64, lon: f64) -> Option<(i32, i32)> {
-    let n = (days_from_civil(now.year, now.month, now.day) - days_from_civil(now.year, 1, 1)) as f64;
-    let leap = (now.year % 4 == 0 && now.year % 100 != 0) || now.year % 400 == 0;
-    let g = 2.0 * PI / if leap { 366.0 } else { 365.0 } * n; // fractional year at noon
-    let eqtime = 229.18
-        * (0.000075 + 0.001868 * g.cos() - 0.032077 * g.sin()
-            - 0.014615 * (2.0 * g).cos() - 0.040849 * (2.0 * g).sin());
-    let decl = 0.006918 - 0.399912 * g.cos() + 0.070257 * g.sin() - 0.006758 * (2.0 * g).cos()
-        + 0.000907 * (2.0 * g).sin() - 0.002697 * (3.0 * g).cos() + 0.00148 * (3.0 * g).sin();
-    let lat_r = lat.to_radians();
-    let cos_ha = (90.833f64.to_radians().cos() / (lat_r.cos() * decl.cos())) - lat_r.tan() * decl.tan();
-    if !(-1.0..=1.0).contains(&cos_ha) {
-        return None;
-    }
-    let ha = cos_ha.acos().to_degrees();
-    let rise_utc = 720.0 - 4.0 * (lon + ha) - eqtime;
-    let set_utc = 720.0 - 4.0 * (lon - ha) - eqtime;
-    let off = now.utc_offset as f64;
-    Some(((rise_utc + off).round() as i32, (set_utc + off).round() as i32))
+    let date = NaiveDate::from_ymd_opt(now.year, now.month, now.day)?;
+    let day = SolarDay::new(Coordinates::new(lat, lon)?, date);
+    let midnight_utc = date.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
+    let local = |event| {
+        let utc = day.event_time(event)?.timestamp();
+        Some(((utc - midnight_utc) / 60) as i32 + now.utc_offset)
+    };
+    Some((local(SolarEvent::Sunrise)?, local(SolarEvent::Sunset)?))
 }
 
 pub fn hhmm(min: i32) -> String {
