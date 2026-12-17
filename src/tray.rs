@@ -241,7 +241,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_TIMER => {
             locate(false);
-            app::with(App::tick);
+            app::with(App::timer);
             redraw(); // keeps the tooltip and the arc current
             0
         }

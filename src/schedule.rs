@@ -88,19 +88,21 @@ impl Schedule {
     }
 }
 
-/// Follows the schedule, writing only when the target moves. A manual change
-/// pauses it until the schedule's next event; then it takes over again.
+/// Follows the schedule: whenever the monitor isn't at the target, it asks
+/// for the target. Comparing with what the monitor reports, not with what was
+/// last asked for, also repairs a write that failed and a monitor that reset
+/// itself after being switched off. A manual change pauses it until the
+/// schedule's next event; then it takes over again.
 #[derive(Default)]
 pub struct Autopilot {
-    /// Last values it asked for.
-    applied: Option<(u32, u32)>,
     /// Paused: the minute of the event that was next when the pause began.
     paused_until: Option<i32>,
 }
 
 impl Autopilot {
-    /// Monitor values to write now, if any. `target` maps a light level to them.
-    pub fn tick(&mut self, sch: &Schedule, target: impl Fn(f64) -> (u32, u32)) -> Option<(u32, u32)> {
+    /// Monitor values to write now, if any. `target` maps a light level to
+    /// them; `current` is what the monitor last reported.
+    pub fn tick(&mut self, sch: &Schedule, target: impl Fn(f64) -> (u32, u32), current: Option<(u32, u32)>) -> Option<(u32, u32)> {
         if let Some(until) = self.paused_until {
             if until == sch.next.0 {
                 return None;
@@ -108,10 +110,7 @@ impl Autopilot {
             self.resume(); // the schedule moved on
         }
         let want = target(sch.level);
-        (self.applied != Some(want)).then(|| {
-            self.applied = Some(want);
-            want
-        })
+        (current != Some(want)).then_some(want)
     }
 
     /// The user set the light: stay out of the way until the next event.
@@ -119,10 +118,9 @@ impl Autopilot {
         self.paused_until = sch.map(|s| s.next.0);
     }
 
-    /// Take over again at the next tick, even if the target hasn't moved.
+    /// Take over again at the next tick.
     pub fn resume(&mut self) {
         self.paused_until = None;
-        self.applied = None;
     }
 
     pub fn paused_until(&self) -> Option<i32> {
@@ -200,25 +198,27 @@ mod tests {
     }
 
     #[test]
-    fn autopilot_writes_only_changes_and_respects_pauses() {
+    fn autopilot_writes_until_the_monitor_matches_and_respects_pauses() {
         let cfg = london();
         let scale = |v: f64| ((v * 100.0).round() as u32, 50);
         let noon = Schedule::at(&cfg, &at_min(12 * 60)).unwrap();
         let mut p = Autopilot::default();
-        assert_eq!(p.tick(&noon, scale), Some((46, 50)));
-        assert_eq!(p.tick(&noon, scale), None, "nothing changed");
+        assert_eq!(p.tick(&noon, scale, Some((100, 50))), Some((46, 50)));
+        assert_eq!(p.tick(&noon, scale, Some((100, 50))), Some((46, 50)), "the write failed: ask again");
+        assert_eq!(p.tick(&noon, scale, Some((46, 50))), None, "monitor matches");
+        assert_eq!(p.tick(&noon, scale, Some((80, 50))), Some((46, 50)), "monitor reset itself: repair");
 
         p.pause(Some(&noon));
         assert_eq!(p.paused_until(), Some(noon.fade_start));
         let later = Schedule::at(&cfg, &at_min(13 * 60)).unwrap();
-        assert_eq!(p.tick(&later, scale), None, "still paused");
+        assert_eq!(p.tick(&later, scale, Some((80, 50))), None, "still paused");
 
         let fading = Schedule::at(&cfg, &at_min(noon.fade_start + 1)).unwrap();
-        assert!(p.tick(&fading, scale).is_some(), "takes over at the next event");
+        assert!(p.tick(&fading, scale, Some((80, 50))).is_some(), "takes over at the next event");
         assert_eq!(p.paused_until(), None);
 
         p.pause(Some(&fading));
         p.resume();
-        assert!(p.tick(&fading, scale).is_some(), "resume re-applies at once");
+        assert!(p.tick(&fading, scale, Some((80, 50))).is_some(), "resume re-applies at once");
     }
 }

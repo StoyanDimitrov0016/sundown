@@ -74,6 +74,23 @@ impl Monitors {
         (ok != 0).then_some((cur, max))
     }
 
+    /// Write `value` and read it back, retrying a few times: DDC/CI writes
+    /// occasionally fail (e.g. right after a read). Returns what the monitor
+    /// really has afterwards (`value` if it can't be read back).
+    pub fn write(&self, i: usize, code: u8, value: u32) -> u32 {
+        let mut now = None;
+        for _ in 0..3 {
+            if self.set(i, code, value) {
+                now = self.get(i, code).map(|(v, _)| v);
+                if now == Some(value) {
+                    return value;
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        now.unwrap_or(value)
+    }
+
     pub fn set(&self, i: usize, code: u8, value: u32) -> bool {
         let ok = unsafe { SetVCPFeature(self.list[i].hPhysicalMonitor, code, value) } != 0;
         // MCCS asks hosts to wait ~50 ms after a set before the next command.
@@ -150,12 +167,18 @@ pub fn spawn(state: Arc<Mutex<State>>, notify: impl Fn() + Send + 'static) -> Se
                 }
                 let b = b.clamp(0, bmax as i64) as u32;
                 let c = c.clamp(0, cmax as i64) as u32;
-                for &(i, (cb, _), (cc, _)) in &capable {
-                    if cb != b { mons.set(i, BRIGHTNESS, b); }
-                    if cc != c { mons.set(i, CONTRAST, c); }
+                // Report what the first monitor really has, so a failed write
+                // is visible to the autopilot and gets retried.
+                let mut actual = (b, c);
+                for (n, &(i, (cb, _), (cc, _))) in capable.iter().enumerate() {
+                    let nb = if cb != b { mons.write(i, BRIGHTNESS, b) } else { cb };
+                    let nc = if cc != c { mons.write(i, CONTRAST, c) } else { cc };
+                    if n == 0 {
+                        actual = (nb, nc);
+                    }
                 }
-                st.b = Some(b);
-                st.c = Some(c);
+                st.b = Some(actual.0);
+                st.c = Some(actual.1);
             } else {
                 st.b = None;
                 st.c = None;

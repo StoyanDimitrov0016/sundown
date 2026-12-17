@@ -136,6 +136,10 @@ pub struct App {
     monitor: Sender<Cmd>,
     state: Arc<Mutex<State>>,
     pilot: Autopilot,
+    /// Timer ticks so far, for the once-a-minute monitor re-read.
+    ticks: u32,
+    /// Whether the monitor worker has finished its first pass.
+    first_pass_seen: bool,
     locating: Locating,
     hotkeys: hotkeys::Registered,
     problems: Problems,
@@ -171,6 +175,8 @@ impl App {
             monitor,
             state,
             pilot: Autopilot::default(),
+            ticks: 0,
+            first_pass_seen: false,
             locating: Locating::Idle,
             hotkeys: hotkeys::Registered::default(),
             problems,
@@ -193,20 +199,50 @@ impl App {
         let st = crate::sync::lock(&self.state).clone();
         let missing = (!st.busy && st.ddc_monitors == 0).then_some(Problem::NoMonitor);
         self.problems.set(&Problem::NoMonitor, missing);
+        // At start-up, apply the schedule as soon as the monitor's real values
+        // are known. Later passes leave it to the timer, so a write the monitor
+        // keeps refusing is retried every 15 s rather than in a tight loop.
+        if !st.busy && !self.first_pass_seen {
+            self.first_pass_seen = true;
+            self.tick();
+        }
     }
 
     fn schedule(&self) -> Option<Schedule> {
         Schedule::at(&self.cfg, &crate::platform::clock::now())
     }
 
-    /// Follow the schedule (called on a timer).
+    /// The 15-second timer: follow the schedule, and re-read the monitor about
+    /// once a minute to catch one that was switched off and on (it comes back
+    /// at its own brightness).
+    pub fn timer(&mut self) {
+        self.ticks = self.ticks.wrapping_add(1);
+        if self.ticks.is_multiple_of(4) {
+            self.send(Cmd::Refresh);
+        }
+        self.tick();
+    }
+
+    /// Follow the schedule: ask for the target if the monitor isn't at it.
     pub fn tick(&mut self) {
         if !self.cfg.auto {
             return;
         }
         let Some(sch) = self.schedule() else { return };
+        // Only compare with values the monitor actually reported: not while a
+        // pass is running, and not when no monitor answers.
+        let current = {
+            let st = crate::sync::lock(&self.state);
+            if st.busy {
+                return;
+            }
+            match (st.b, st.c) {
+                (Some(b), Some(c)) => (b, c),
+                _ => return,
+            }
+        };
         let scale = self.cfg.scale();
-        if let Some((b, c)) = self.pilot.tick(&sch, |v| scale.to_monitor(v)) {
+        if let Some((b, c)) = self.pilot.tick(&sch, |v| scale.to_monitor(v), Some(current)) {
             self.send(Cmd::Set { b: Some(b), c: Some(c) });
         }
     }
