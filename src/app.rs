@@ -28,9 +28,8 @@ pub enum Action {
     DayLevel(f64),
     NightLevel(f64),
     SaveSettings,
-    /// Move the fade start / length by this many minutes.
-    FadeStart(i32),
-    FadeLength(i32),
+    /// Move one of the fade times by this many minutes.
+    Timing(Timing, i32),
     ToggleAutostart,
     /// Save a diagnostic report and open it.
     Report,
@@ -106,6 +105,72 @@ pub struct Sky {
     pub marks: Vec<f64>,
 }
 
+/// The four fade times on the Settings page, each changed with − / +.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Timing {
+    /// Morning: when the light starts rising, relative to sunrise.
+    RiseStart,
+    RiseLength,
+    /// Evening: when the light starts dimming, relative to sunset.
+    FadeStart,
+    FadeLength,
+}
+
+impl Timing {
+    pub const ALL: [Timing; 4] = [Timing::RiseStart, Timing::RiseLength, Timing::FadeStart, Timing::FadeLength];
+
+    /// Allowed minutes.
+    fn range(self) -> (i32, i32) {
+        match self {
+            Timing::RiseStart | Timing::FadeStart => (-120, 240),
+            Timing::RiseLength | Timing::FadeLength => (0, 240),
+        }
+    }
+
+    fn value(self, cfg: &Settings) -> i32 {
+        match self {
+            Timing::RiseStart => cfg.morning_offset_minutes,
+            Timing::RiseLength => cfg.rise_minutes,
+            Timing::FadeStart => cfg.fade_start_minutes,
+            Timing::FadeLength => cfg.fade_minutes,
+        }
+    }
+
+    fn set(self, cfg: &mut Settings, v: i32) {
+        let (lo, hi) = self.range();
+        let v = v.clamp(lo, hi);
+        match self {
+            Timing::RiseStart => cfg.morning_offset_minutes = v,
+            Timing::RiseLength => cfg.rise_minutes = v,
+            Timing::FadeStart => cfg.fade_start_minutes = v,
+            Timing::FadeLength => cfg.fade_minutes = v,
+        }
+    }
+
+    /// The value as the panel shows it: "At sunrise", "2 h 45 min after sunset", "1 h 30 min".
+    pub fn text(self, min: i32) -> String {
+        let event = match self {
+            Timing::RiseStart => "sunrise",
+            Timing::FadeStart => "sunset",
+            Timing::RiseLength | Timing::FadeLength => {
+                return if min == 0 { "Instant".into() } else { sun::span(min) };
+            }
+        };
+        match min {
+            0 => format!("At {event}"),
+            m if m > 0 => format!("{} after {event}", sun::span(m)),
+            m => format!("{} before {event}", sun::span(-m)),
+        }
+    }
+
+    /// Every value it can take, for checking that each one fits.
+    #[cfg(test)]
+    pub fn values(self) -> impl Iterator<Item = i32> {
+        let (lo, hi) = self.range();
+        (lo..=hi).step_by(15)
+    }
+}
+
 /// Everything the windows show.
 pub struct View {
     pub sky: Option<Sky>,
@@ -116,8 +181,8 @@ pub struct View {
     pub line_action: LineAction,
     pub day_level: f64,
     pub night_level: f64,
-    pub fade_start: i32,
-    pub fade_minutes: i32,
+    /// The fade times, in `Timing::ALL` order.
+    pub timings: [i32; 4],
     pub autostart: bool,
     /// Modifier keys of the shortcuts ("Ctrl", "Alt", "Win"); empty = shortcuts off.
     pub shortcut_keys: Vec<String>,
@@ -291,12 +356,9 @@ impl App {
                 self.tick();
             }
             Action::SaveSettings => self.settings_changed(),
-            Action::FadeStart(d) => {
-                self.cfg.fade_start_minutes = (self.cfg.fade_start_minutes + d).clamp(-120, 240);
-                self.settings_changed();
-            }
-            Action::FadeLength(d) => {
-                self.cfg.fade_minutes = (self.cfg.fade_minutes + d).clamp(0, 240);
+            Action::Timing(t, d) => {
+                let v = t.value(&self.cfg) + d;
+                t.set(&mut self.cfg, v);
                 self.settings_changed();
             }
             Action::Report => {
@@ -418,8 +480,7 @@ impl App {
             line_action: line.action(),
             day_level: self.cfg.day_level as f64 / 100.0,
             night_level: self.cfg.night_level as f64 / 100.0,
-            fade_start: self.cfg.fade_start_minutes,
-            fade_minutes: self.cfg.fade_minutes,
+            timings: Timing::ALL.map(|t| t.value(&self.cfg)),
             autostart: crate::platform::startup::enabled(),
             shortcut_keys,
             problem: self.problems.headline(),

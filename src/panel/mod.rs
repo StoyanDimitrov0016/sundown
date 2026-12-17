@@ -202,10 +202,7 @@ fn click(h: Hit) {
         },
         Hit::OpenSettings => go_to(Page::Settings),
         Hit::Back => go_to(Page::Main),
-        Hit::FadeStartMinus => app::act(Action::FadeStart(-FADE_STEP)),
-        Hit::FadeStartPlus => app::act(Action::FadeStart(FADE_STEP)),
-        Hit::FadeLengthMinus => app::act(Action::FadeLength(-FADE_STEP)),
-        Hit::FadeLengthPlus => app::act(Action::FadeLength(FADE_STEP)),
+        Hit::Step(t, sign) => app::act(Action::Timing(t, sign * FADE_STEP)),
         Hit::Autostart => app::act(Action::ToggleAutostart),
         Hit::Close => hide(),
         Hit::Exit => {

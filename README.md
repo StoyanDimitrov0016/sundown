@@ -13,7 +13,7 @@ It's a native Rust program using plain Win32. There's no browser engine, runtime
 ## What it does
 
 - **Darker than 0.** Dimming lowers brightness first. Once brightness is at 0, it lowers contrast too, so one Light scale goes below the monitor's own minimum.
-- **Smooth fades, both ways.** After sunset the light glides down to night light; at sunrise it glides back up to day light. The steps are too small to notice. You choose when the evening fade starts and how long fades take.
+- **Smooth fades, both ways.** After sunset the light glides down to night light; at sunrise it glides back up to day light. The steps are too small to notice. In Settings, Day and Night each have their own light level, start time and fade length.
 - **Manual wins.** Change the light by hand and the schedule pauses until its next change. The panel says "Paused until 07:51 · Resume now".
 - **Sunset where you are.** It gets the location from Windows, the same service Night light uses. No network calls.
 - **Shortcuts.** `Ctrl+Alt+Win` with `↑` / `↓` changes the light by 5%, and `A` turns automatic on or off.

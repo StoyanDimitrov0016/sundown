@@ -54,12 +54,11 @@ impl Schedule {
         let night = cfg.night_level as f64 / 100.0;
 
         // Walk forward from the evening fade: fade down, night, fade up, day.
-        // Both fades take `fade_minutes`, shortened if the day or night is shorter.
+        // Each fade is shortened if the night or day is shorter than it.
         let since_fade = (now.fminute - fade_start as f64).rem_euclid(1440.0);
         let to_day = (day_start - fade_start).rem_euclid(1440) as f64;
-        let minutes = cfg.fade_minutes.max(0) as f64;
-        let fade_len = minutes.min(to_day);
-        let rise_len = minutes.min(1440.0 - to_day);
+        let fade_len = (cfg.fade_minutes.max(0) as f64).min(to_day);
+        let rise_len = (cfg.rise_minutes.max(0) as f64).min(1440.0 - to_day);
         let day_full = (day_start + rise_len as i32).rem_euclid(1440);
         // smoothstep: gentle at both ends, so no step is ever noticeable
         let ease = |t: f64| t * t * (3.0 - 2.0 * t);
@@ -171,7 +170,7 @@ mod tests {
         let cfg = london();
         let start = Schedule::at(&cfg, &at_min(3 * 60)).unwrap().day_start;
         let mut last = 0.0;
-        for m in start..=start + cfg.fade_minutes {
+        for m in start..=start + cfg.rise_minutes {
             let l = Schedule::at(&cfg, &at_min(m)).unwrap().level;
             assert!(l + 1e-12 >= last && l - last < 0.01, "jump at {m}: {last} -> {l}");
             last = l;

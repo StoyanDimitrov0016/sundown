@@ -2,6 +2,7 @@
 //! Both pages are built from the same row stack and end at the same height,
 //! so switching pages never changes the window size.
 
+use crate::app::Timing;
 use crate::draw::{Stack, R};
 
 /// The light presets under the slider: (label, light level).
@@ -31,10 +32,8 @@ pub enum Hit {
     Back,
     DayLevel,
     NightLevel,
-    FadeStartMinus,
-    FadeStartPlus,
-    FadeLengthMinus,
-    FadeLengthPlus,
+    /// A stepper button: which time, and −1 or +1.
+    Step(Timing, i32),
     Autostart,
     Close,
     Exit,
@@ -83,17 +82,36 @@ pub struct Main {
     pub shortcuts: R,
 }
 
+/// One section of the Settings page: a titled light slider and two fade times.
+#[derive(Clone, Copy, Default)]
+pub struct Section {
+    pub title: R,
+    pub light: Slider,
+    pub start: Stepper,
+    pub length: Stepper,
+}
+
 pub struct Settings {
-    pub day: Slider,
-    pub night: Slider,
-    pub fade_start: Stepper,
-    pub fade_length: Stepper,
+    pub day: Section,
+    pub night: Section,
     pub divider: R,
     pub autostart: SwitchRow,
     /// A problem with settings or shortcuts, if there is one.
     pub info: R,
     /// Stops the app entirely (the × only hides the panel).
     pub exit: R,
+}
+
+impl Settings {
+    /// Each fade time with its stepper.
+    pub fn steppers(&self) -> [(Timing, Stepper); 4] {
+        [
+            (Timing::RiseStart, self.day.start),
+            (Timing::RiseLength, self.day.length),
+            (Timing::FadeStart, self.night.start),
+            (Timing::FadeLength, self.night.length),
+        ]
+    }
 }
 
 pub struct Layout {
@@ -151,12 +169,15 @@ fn menu_row(st: &mut Stack, h: f64) -> R {
     R { x: 6.0 * st.s, w: WIDTH * st.s - 12.0 * st.s, ..r }
 }
 
-/// Main page; `extra` px go to the sky card.
+/// Main page; `extra` px go partly to the sky card (up to 40 px, more would
+/// only be empty sky) and the rest between the groups.
 fn main_page(s: f64, extra: f64) -> (Main, f64) {
     let mut st = Stack::new(PAD * s, (WIDTH - 2.0 * PAD) * s, 48.0, s);
+    let to_sky = extra.min(40.0 * s);
+    let share = (extra - to_sky) / 3.0;
     let mut sky = st.row(SKY_HEIGHT);
-    sky.h += extra;
-    st.y += extra;
+    sky.h += to_sky;
+    st.y += to_sky + share;
     st.gap(18.0);
     let light = slider(&mut st);
     st.gap(6.0);
@@ -165,32 +186,40 @@ fn main_page(s: f64, extra: f64) -> (Main, f64) {
     let pw = (row.w - 4.0 * gap) / 5.0;
     let presets = [0, 1, 2, 3, 4].map(|i| R { x: row.x + i as f64 * (pw + gap), w: pw, ..row });
     st.gap(16.0);
+    st.y += share;
     let divider = R { x: 0.0, w: WIDTH * s, ..st.row(1.0) };
     st.gap(8.0);
     let auto = switch_row(&mut st, (PAD + 32.0) * s);
     st.gap(4.0);
     let settings = menu_row(&mut st, 40.0);
     st.gap(6.0);
+    st.y += share;
     let shortcuts = st.row(26.0);
     st.gap(12.0);
     (Main { sky, light, presets, divider, auto, settings, shortcuts }, st.y)
 }
 
-/// Settings page; `extra` px are spread between its groups so it breathes
-/// instead of leaving a gap at the bottom.
+fn section(st: &mut Stack) -> Section {
+    let title = st.row(20.0);
+    st.gap(4.0);
+    let light = slider(st);
+    st.gap(6.0);
+    let start = stepper(st);
+    st.gap(6.0);
+    let length = stepper(st);
+    Section { title, light, start, length }
+}
+
+/// Settings page: a Day and a Night section, then start-up and Exit.
+/// `extra` px are spread between the groups instead of leaving a gap at the bottom.
 fn settings_page(s: f64, extra: f64) -> (Settings, f64) {
     let mut st = Stack::new(PAD * s, (WIDTH - 2.0 * PAD) * s, 48.0, s);
-    let share = extra / 4.0;
-    let day = slider(&mut st);
-    st.gap(8.0);
+    let share = extra / 3.0;
+    let day = section(&mut st);
+    st.gap(18.0);
     st.y += share;
-    let night = slider(&mut st);
-    st.gap(12.0);
-    st.y += share;
-    let fade_start = stepper(&mut st);
-    st.gap(8.0);
-    let fade_length = stepper(&mut st);
-    st.gap(12.0);
+    let night = section(&mut st);
+    st.gap(14.0);
     st.y += share;
     let divider = R { x: 0.0, w: WIDTH * s, ..st.row(1.0) };
     st.gap(8.0);
@@ -201,7 +230,7 @@ fn settings_page(s: f64, extra: f64) -> (Settings, f64) {
     st.y += share;
     let exit = menu_row(&mut st, 40.0);
     st.gap(8.0);
-    (Settings { day, night, fade_start, fade_length, divider, autostart, info, exit }, st.y)
+    (Settings { day, night, divider, autostart, info, exit }, st.y)
 }
 
 pub fn layout(dpi: u32) -> Layout {
@@ -236,18 +265,19 @@ impl Layout {
                 v.extend([(m.auto.sub, Hit::AutoLine), (m.auto.row, Hit::Auto), (m.settings, Hit::OpenSettings)]);
                 v
             }
-            Page::Settings => vec![
-                (self.close, Hit::Close),
-                (self.back, Hit::Back),
-                (st.day.grab, Hit::DayLevel),
-                (st.night.grab, Hit::NightLevel),
-                (st.fade_start.minus, Hit::FadeStartMinus),
-                (st.fade_start.plus, Hit::FadeStartPlus),
-                (st.fade_length.minus, Hit::FadeLengthMinus),
-                (st.fade_length.plus, Hit::FadeLengthPlus),
-                (st.autostart.row, Hit::Autostart),
-                (st.exit, Hit::Exit),
-            ],
+            Page::Settings => {
+                let mut v = vec![
+                    (self.close, Hit::Close),
+                    (self.back, Hit::Back),
+                    (st.day.light.grab, Hit::DayLevel),
+                    (st.night.light.grab, Hit::NightLevel),
+                ];
+                for (t, row) in st.steppers() {
+                    v.extend([(row.minus, Hit::Step(t, -1)), (row.plus, Hit::Step(t, 1))]);
+                }
+                v.extend([(st.autostart.row, Hit::Autostart), (st.exit, Hit::Exit)]);
+                v
+            }
         };
         candidates.into_iter().find(|(r, _)| r.has(x, y)).map_or(Hit::None, |(_, h)| h)
     }
@@ -255,8 +285,8 @@ impl Layout {
     /// The slider track a slider hit drags along.
     pub fn track(&self, h: Hit) -> R {
         match h {
-            Hit::DayLevel => self.settings.day.track,
-            Hit::NightLevel => self.settings.night.track,
+            Hit::DayLevel => self.settings.day.light.track,
+            Hit::NightLevel => self.settings.night.light.track,
             _ => self.main.light.track,
         }
     }
@@ -288,8 +318,10 @@ mod tests {
         let c = |r: R| (r.x + r.w / 2.0, r.y + r.h / 2.0);
         let (x, y) = c(m.settings);
         assert!(l.hit(Page::Main, x, y) == Hit::OpenSettings);
-        let (x, y) = c(l.settings.fade_length.plus);
-        assert!(l.hit(Page::Settings, x, y) == Hit::FadeLengthPlus);
+        let (x, y) = c(l.settings.night.length.plus);
+        assert!(l.hit(Page::Settings, x, y) == Hit::Step(Timing::FadeLength, 1));
+        let (x, y) = c(l.settings.day.start.minus);
+        assert!(l.hit(Page::Settings, x, y) == Hit::Step(Timing::RiseStart, -1));
         let (x, y) = c(m.auto.sub);
         assert!(l.hit(Page::Main, x, y) == Hit::AutoLine);
         let (x, y) = c(l.close);

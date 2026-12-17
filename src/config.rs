@@ -14,12 +14,14 @@ pub struct Settings {
     pub day_level: u32,
     /// Light at the end of the evening fade, %.
     pub night_level: u32,
-    /// The fade starts this many minutes after sunset…
+    /// The evening fade starts this many minutes after sunset…
     pub fade_start_minutes: i32,
     /// …and takes this long.
     pub fade_minutes: i32,
-    /// Day starts this many minutes after sunrise.
+    /// The morning fade-up starts this many minutes after sunrise…
     pub morning_offset_minutes: i32,
+    /// …and takes this long.
+    pub rise_minutes: i32,
     /// Follow the schedule.
     pub auto: bool,
     /// Override the Windows location (both must be set).
@@ -47,6 +49,7 @@ impl Default for Settings {
             fade_start_minutes: 30,
             fade_minutes: 90,
             morning_offset_minutes: 0,
+            rise_minutes: 90,
             auto: true,
             latitude: None,
             longitude: None,
@@ -102,6 +105,8 @@ impl Settings {
         self.night_level = self.night_level.min(100);
         self.fade_minutes = self.fade_minutes.clamp(0, 6 * 60);
         self.fade_start_minutes = self.fade_start_minutes.clamp(-3 * 60, 6 * 60);
+        self.rise_minutes = self.rise_minutes.clamp(0, 6 * 60);
+        self.morning_offset_minutes = self.morning_offset_minutes.clamp(-3 * 60, 6 * 60);
         self.darkest_contrast = self.darkest_contrast.min(self.normal_contrast);
     }
 

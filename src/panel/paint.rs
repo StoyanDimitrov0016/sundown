@@ -3,10 +3,9 @@
 use windows_sys::Win32::Graphics::Gdi::{DrawTextW, SelectObject, SetTextColor, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_WORDBREAK, HDC, HFONT};
 
 use super::layout::{Hit, Layout, Page, Slider, SwitchRow, PRESETS};
-use crate::app::{LineAction, Sky, View};
+use crate::app::{LineAction, Sky, Timing, View};
 use crate::draw::*;
 use crate::icon::MenuIcon;
-use crate::sun;
 
 /// Transient UI state that affects drawing.
 pub struct Ui {
@@ -198,11 +197,9 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     let (s, st) = (l.s, &l.settings);
     let day = ui.value(Hit::DayLevel, Some(v.day_level)).unwrap_or(0.0);
     let night = ui.value(Hit::NightLevel, Some(v.night_level)).unwrap_or(0.0);
-    let steppers = [
-        (st.fade_start, Hit::FadeStartMinus, Hit::FadeStartPlus, "Fade starts", fade_start_text(v.fade_start)),
-        (st.fade_length, Hit::FadeLengthMinus, Hit::FadeLengthPlus, "Fade takes", fade_length_text(v.fade_minutes)),
-    ];
+    let sections = [(st.day, MenuIcon::Day, "DAY", day, Hit::DayLevel), (st.night, MenuIcon::Night, "NIGHT", night, Hit::NightLevel)];
     let header_text = R { x: l.header.x + 22.0 * s, ..l.header };
+    let iz = (14.0 * s).round();
     {
         let mut c = f.canvas();
         if ui.hover == Hit::Back {
@@ -210,11 +207,14 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
         }
         let cz = (16.0 * s).round();
         c.icon(MenuIcon::ChevronLeft, l.header.x - 2.0 * s, l.header.y + (l.header.h - cz) / 2.0, cz);
-        c.slider(st.day.track, day, s, ui.active(Hit::DayLevel));
-        c.slider(st.night.track, night, s, ui.active(Hit::NightLevel));
-        for (row, minus, plus, _, _) in &steppers {
-            c.rrect(row.minus, 6.0 * s, if ui.hover == *minus { CARD_HOVER } else { CARD });
-            c.rrect(row.plus, 6.0 * s, if ui.hover == *plus { CARD_HOVER } else { CARD });
+        for (sec, icon, _, value, hit) in &sections {
+            c.icon(*icon, sec.title.x, sec.title.y + (sec.title.h - iz) / 2.0, iz);
+            c.slider(sec.light.track, *value, s, ui.active(*hit));
+        }
+        for (t, row) in st.steppers() {
+            let bg = |sign| if ui.hover == Hit::Step(t, sign) { CARD_HOVER } else { CARD };
+            c.rrect(row.minus, 6.0 * s, bg(-1));
+            c.rrect(row.plus, 6.0 * s, bg(1));
         }
         c.rrect(st.divider, 0.0, LINE);
         if ui.hover == Hit::Autostart {
@@ -230,21 +230,31 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     }
     let dc = f.dc;
     text(dc, fonts.title, "Settings", header_text, TEXT, DT_LEFT);
-    slider_label(dc, fonts, st.day, "Day light", &format!("{}%", (day * 100.0).round()));
-    slider_label(dc, fonts, st.night, "Night light", &format!("{}%", (night * 100.0).round()));
-    for (row, _, _, label, value) in &steppers {
-        text(dc, fonts.body, label, row.label, TEXT, DT_LEFT);
-        text(dc, fonts.small, value, row.value, SUBTEXT, DT_CENTER);
+    for (sec, _, title, value, _) in &sections {
+        text(dc, fonts.small, title, R { x: sec.title.x + iz + 8.0 * s, ..sec.title }, SUBTEXT, DT_LEFT);
+        slider_label(dc, fonts, sec.light, "Light", &format!("{}%", (value * 100.0).round()));
+    }
+    for (i, (t, row)) in st.steppers().into_iter().enumerate() {
+        text(dc, fonts.body, stepper_label(t), row.label, TEXT, DT_LEFT);
+        text(dc, fonts.small, &t.text(v.timings[i]), row.value, SUBTEXT, DT_CENTER);
         text(dc, fonts.body, "−", row.minus, TEXT, DT_CENTER);
         text(dc, fonts.body, "+", row.plus, TEXT, DT_CENTER);
     }
-    switch_text(dc, fonts, st.autostart, "Open when Windows starts", "So the evening fade still works after a restart", SUBTEXT);
+    switch_text(dc, fonts, st.autostart, "Open when Windows starts", "So the fades still work after a restart", SUBTEXT);
     if let Some(p) = &v.problem {
         wrapped_text(dc, fonts.small, p, st.info, ACCENT);
     }
     // Quieter than the other rows: stopping the app is the rare action.
     let (x, _, z) = icon_box(st.exit, s);
     text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, SUBTEXT, DT_LEFT);
+}
+
+fn stepper_label(t: Timing) -> &'static str {
+    match t {
+        Timing::RiseStart => "Brightens",
+        Timing::FadeStart => "Dims",
+        Timing::RiseLength | Timing::FadeLength => "Takes",
+    }
 }
 
 unsafe fn slider_label(dc: HDC, fonts: &Fonts, sl: Slider, name: &str, value: &str) {
@@ -266,25 +276,14 @@ unsafe fn wrapped_text(dc: HDC, font: HFONT, s: &str, r: R, rgb: u32) {
     DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut rc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
 }
 
-fn fade_start_text(min: i32) -> String {
-    match min {
-        0 => "At sunset".into(),
-        m if m > 0 => format!("{} after sunset", sun::span(m)),
-        m => format!("{} before sunset", sun::span(-m)),
-    }
-}
-
-fn fade_length_text(min: i32) -> String {
-    if min == 0 { "Instant".into() } else { sun::span(min) }
-}
-
 /// The sky card: gradient, stars at night, horizon, the arc and the sun or moon on it.
 fn sky(c: &mut Canvas, card: R, k: &Sky, glide: f64, s: f64) {
     let horizon = card.y + card.h - 28.0 * s;
     // The arc is a segment of one large circle through both horizon ends;
     // its top stays below the caption line.
     let half = card.w / 2.0 - 26.0 * s;
-    let rise = card.h - 28.0 * s - 40.0 * s;
+    // Keep the arc's shape however tall the card is: at most this flat a dome.
+    let rise = (card.h - 28.0 * s - 40.0 * s).min(half * 0.45);
     let radius = (half * half + rise * rise) / (2.0 * rise);
     let (cx, cy) = (card.x + card.w / 2.0, horizon - rise + radius);
     let span = (half / radius).asin();
@@ -363,7 +362,7 @@ mod tests {
             c.fit(fonts.title, &["Settings"], R { w: l.header.w - 22.0 * s, ..l.header });
             let inner = R { w: m.sky.w - 24.0 * s, ..m.sky };
             for k in ["Sunrise", "Sunset"] {
-                c.fit(fonts.body, &[&format!("{k} in {}", sun::span(23 * 60 + 59))], inner);
+                c.fit(fonts.body, &[&format!("{k} in {}", crate::sun::span(23 * 60 + 59))], inner);
             }
             c.fit(fonts.small, &["Sunrise 23:58", "Sunset 23:58"], inner);
             c.fit(fonts.body, &["Light", "100%"], m.light.label);
@@ -386,17 +385,16 @@ mod tests {
                 }
             }
 
-            c.fit(fonts.body, &["Night light", "100%"], st.day.label);
-            c.fit(fonts.body, &["Fade starts"], st.fade_start.label);
-            c.fit(fonts.body, &["Fade takes"], st.fade_length.label);
-            for min in (-120..=240).step_by(15) {
-                c.fit(fonts.small, &[&fade_start_text(min)], st.fade_start.value);
-            }
-            for min in (0..=240).step_by(15) {
-                c.fit(fonts.small, &[&fade_length_text(min)], st.fade_length.value);
+            c.fit(fonts.body, &["Light", "100%"], st.day.light.label);
+            c.fit(fonts.small, &["NIGHT"], R { w: st.night.title.w - 22.0 * s, ..st.night.title });
+            for (t, row) in st.steppers() {
+                c.fit(fonts.body, &[stepper_label(t)], row.label);
+                for min in t.values() {
+                    c.fit(fonts.small, &[&t.text(min)], row.value);
+                }
             }
             c.fit(fonts.body, &["Open when Windows starts"], st.autostart.title);
-            c.fit(fonts.small, &["So the evening fade still works after a restart"], st.autostart.sub);
+            c.fit(fonts.small, &["So the fades still work after a restart"], st.autostart.sub);
             c.fit(fonts.body, &["Exit Sundown"], R { w: st.exit.w - 48.0 * s, ..st.exit });
 
             unsafe { DeleteDC(dc) };
