@@ -26,7 +26,6 @@ mod report;
 mod schedule;
 mod sun;
 mod sync;
-mod svg;
 mod tray;
 
 use std::path::PathBuf;

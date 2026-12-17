@@ -1,5 +1,5 @@
-//! Shared drawing for the panel and the hotkey popup: anti-aliased shapes in
-//! software into a 32-bit bitmap, text with GDI on top.
+//! Shared drawing for the panel and the hotkey popup: anti-aliased shapes with
+//! tiny-skia into a 32-bit bitmap, text with GDI on top.
 
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
@@ -10,6 +10,10 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::*;
+
+use resvg::tiny_skia::{
+    Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, Rect, SpreadMode, Transform,
+};
 
 use crate::icon::{self, MenuIcon};
 use crate::platform::shell::wide;
@@ -80,82 +84,79 @@ impl Stack {
     }
 }
 
+/// Shapes for one stretch of painting, drawn with tiny-skia. It works on a
+/// copy of the frame (tiny-skia wants RGBA, GDI's bitmap is BGRA) that goes
+/// back into the frame when the canvas is dropped, before GDI draws text.
 pub struct Canvas<'a> {
-    pub px: &'a mut [u32],
-    pub w: i32,
-    pub h: i32,
+    frame: &'a mut [u32],
+    px: Pixmap,
+}
+
+fn color(rgb: u32, alpha: f64) -> Color {
+    Color::from_rgba8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn solid(rgb: u32, alpha: f64) -> Paint<'static> {
+    let mut p = Paint::default();
+    p.set_color(color(rgb, alpha));
+    p
+}
+
+/// A rounded rectangle; corners are circular arcs drawn as cubic curves.
+fn rrect_path(r: R, rad: f64) -> Option<Path> {
+    let (x, y, w, h) = (r.x as f32, r.y as f32, r.w as f32, r.h as f32);
+    let rad = (rad as f32).min(w / 2.0).min(h / 2.0).max(0.0);
+    if rad == 0.0 {
+        return Some(PathBuilder::from_rect(Rect::from_xywh(x, y, w, h)?));
+    }
+    let k = rad * (1.0 - 0.552_284_8); // where the curve's handles sit
+    let (x1, y1) = (x + w, y + h);
+    let mut b = PathBuilder::new();
+    b.move_to(x + rad, y);
+    b.line_to(x1 - rad, y);
+    b.cubic_to(x1 - k, y, x1, y + k, x1, y + rad);
+    b.line_to(x1, y1 - rad);
+    b.cubic_to(x1, y1 - k, x1 - k, y1, x1 - rad, y1);
+    b.line_to(x + rad, y1);
+    b.cubic_to(x + k, y1, x, y1 - k, x, y1 - rad);
+    b.line_to(x, y + rad);
+    b.cubic_to(x, y + k, x + k, y, x + rad, y);
+    b.close();
+    b.finish()
 }
 
 impl Canvas<'_> {
-    pub fn blend(&mut self, x: i32, y: i32, rgb: u32, a: f64) {
-        if a <= 0.0 || x < 0 || y < 0 || x >= self.w || y >= self.h {
-            return;
+    fn fill_path(&mut self, path: Option<Path>, paint: &Paint) {
+        if let Some(path) = path {
+            self.px.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
         }
-        let i = (y * self.w + x) as usize;
-        let d = self.px[i];
-        let mix = |sh: u32| {
-            let s = ((rgb >> sh) & 0xFF) as f64;
-            let t = ((d >> sh) & 0xFF) as f64;
-            ((s * a + t * (1.0 - a)).round() as u32) << sh
-        };
-        self.px[i] = mix(16) | mix(8) | mix(0);
     }
 
     pub fn fill(&mut self, rgb: u32) {
-        self.px.iter_mut().for_each(|p| *p = rgb);
-    }
-
-    fn rrect_cov(r: R, rad: f64, x: i32, y: i32) -> f64 {
-        let (cx, cy, hw, hh) = (r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, r.h / 2.0);
-        let rad = rad.min(hw).min(hh);
-        let (px, py) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-        let qx = (px.abs() - (hw - rad)).max(0.0);
-        let qy = (py.abs() - (hh - rad)).max(0.0);
-        let dist = (qx * qx + qy * qy).sqrt() - rad;
-        (0.5 - dist).clamp(0.0, 1.0)
+        self.px.fill(color(rgb, 1.0));
     }
 
     /// Anti-aliased rounded rectangle.
     pub fn rrect(&mut self, r: R, rad: f64, rgb: u32) {
-        for y in r.y.floor() as i32 - 1..(r.y + r.h).ceil() as i32 + 1 {
-            for x in r.x.floor() as i32 - 1..(r.x + r.w).ceil() as i32 + 1 {
-                self.blend(x, y, rgb, Self::rrect_cov(r, rad, x, y));
-            }
-        }
+        self.fill_path(rrect_path(r, rad), &solid(rgb, 1.0));
     }
 
     /// Rounded rectangle filled with a vertical gradient.
     pub fn rrect_grad(&mut self, r: R, rad: f64, top: u32, bottom: u32) {
-        for y in r.y.floor() as i32..(r.y + r.h).ceil() as i32 {
-            let f = ((y as f64 - r.y) / r.h).clamp(0.0, 1.0);
-            let mix = |sh: u32| {
-                let (a, b) = (((top >> sh) & 0xFF) as f64, ((bottom >> sh) & 0xFF) as f64);
-                ((a + (b - a) * f).round() as u32) << sh
-            };
-            let rgb = mix(16) | mix(8) | mix(0);
-            for x in r.x.floor() as i32..(r.x + r.w).ceil() as i32 {
-                self.blend(x, y, rgb, Self::rrect_cov(r, rad, x, y));
-            }
-        }
+        let (from, to) = (Point::from_xy(0.0, r.y as f32), Point::from_xy(0.0, (r.y + r.h) as f32));
+        let stops = vec![GradientStop::new(0.0, color(top, 1.0)), GradientStop::new(1.0, color(bottom, 1.0))];
+        let Some(shader) = LinearGradient::new(from, to, stops, SpreadMode::Pad, Transform::identity()) else { return };
+        let paint = Paint { shader, ..Paint::default() };
+        self.fill_path(rrect_path(r, rad), &paint);
     }
 
     pub fn dot(&mut self, cx: f64, cy: f64, r: f64, rgb: u32, alpha: f64) {
-        for y in (cy - r - 1.0).floor() as i32..=(cy + r + 1.0).ceil() as i32 {
-            for x in (cx - r - 1.0).floor() as i32..=(cx + r + 1.0).ceil() as i32 {
-                let d = ((x as f64 + 0.5 - cx).powi(2) + (y as f64 + 0.5 - cy).powi(2)).sqrt();
-                self.blend(x, y, rgb, (r - d + 0.5).clamp(0.0, 1.0) * alpha);
-            }
-        }
+        self.fill_path(PathBuilder::from_circle(cx as f32, cy as f32, r as f32), &solid(rgb, alpha));
     }
 
+    /// A `size`-px icon with its top-left corner at (x, y), on whole pixels so it stays crisp.
     pub fn icon(&mut self, kind: MenuIcon, x: f64, y: f64, size: f64) {
-        let n = size.round() as i32;
-        for j in 0..n {
-            for i in 0..n {
-                let (a, rgb) = icon::shape(kind, i as f64, j as f64, size);
-                self.blend(x as i32 + i, y as i32 + j, rgb, a);
-            }
-        }
+        icon::draw(&mut self.px.as_mut(), kind, x.trunc() as f32, y.trunc() as f32, size.round() as f32);
     }
 
     /// A horizontal slider: track, filled part and knob. `v` is 0..=1.
@@ -177,6 +178,15 @@ impl Canvas<'_> {
             self.rrect(t, t.h / 2.0, 0x9A9A9A);
             self.rrect(t.inset(s), t.h / 2.0 - s, BG);
             self.dot(t.x + t.h / 2.0, t.y + t.h / 2.0, 5.0 * s, 0xCFCFCF, 1.0);
+        }
+    }
+}
+
+impl Drop for Canvas<'_> {
+    fn drop(&mut self) {
+        // Opaque pixels, so premultiplied = straight. RGBA -> GDI's BGRx.
+        for (d, p) in self.frame.iter_mut().zip(self.px.pixels()) {
+            *d = (p.red() as u32) << 16 | (p.green() as u32) << 8 | p.blue() as u32;
         }
     }
 }
@@ -212,7 +222,13 @@ impl Frame {
     }
 
     pub unsafe fn canvas(&mut self) -> Canvas<'_> {
-        Canvas { px: std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize), w: self.w, h: self.h }
+        let frame = std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize);
+        let mut px = Pixmap::new(self.w.max(1) as u32, self.h.max(1) as u32).expect("panel-sized pixmap");
+        // GDI's BGRx -> RGBA; GDI text leaves the x byte at 0, so set it opaque.
+        for (p, &d) in px.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(frame.iter()) {
+            p.copy_from_slice(&[(d >> 16) as u8, (d >> 8) as u8, d as u8, 255]);
+        }
+        Canvas { frame, px }
     }
 
     pub unsafe fn present(self, hdc: HDC) {

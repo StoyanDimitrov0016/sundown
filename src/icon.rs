@@ -1,15 +1,16 @@
-//! The menu and panel icons, drawn in code.
+//! The menu and panel icons: SVG files in assets/icons (Lucide's outline icons,
+//! https://lucide.dev, ISC licence, plus a sun and a moon), built into the
+//! program and drawn with resvg. They are trusted: a test proves every one
+//! parses, which makes the `expect` unreachable.
 
-fn disk(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> f64 {
-    let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-    (r - d + 0.5).clamp(0.0, 1.0)
-}
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-// ---------------------------------------------------------------------------
-// Menu icons: small premultiplied-alpha bitmaps drawn from simple shapes.
+use resvg::tiny_skia::{Pixmap, PixmapMut, Transform};
+use resvg::usvg::{Options, Tree};
 
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum MenuIcon {
     Day,
     Night,
@@ -23,100 +24,89 @@ pub enum MenuIcon {
     ArrowDown,
 }
 
-fn seg(x: f64, y: f64, a: (f64, f64), b: (f64, f64), w: f64) -> f64 {
-    let (px, py, bx, by) = (x - a.0, y - a.1, b.0 - a.0, b.1 - a.1);
-    let h = ((px * bx + py * by) / (bx * bx + by * by)).clamp(0.0, 1.0);
-    let d = ((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt();
-    (w / 2.0 - d + 0.5).clamp(0.0, 1.0)
+impl MenuIcon {
+    #[cfg(test)]
+    const ALL: [MenuIcon; 10] = [
+        MenuIcon::Day,
+        MenuIcon::Night,
+        MenuIcon::Auto,
+        MenuIcon::Settings,
+        MenuIcon::Exit,
+        MenuIcon::Close,
+        MenuIcon::ChevronLeft,
+        MenuIcon::ChevronRight,
+        MenuIcon::ArrowUp,
+        MenuIcon::ArrowDown,
+    ];
+
+    /// The SVG, drawn in `currentColor` on a 24-unit grid.
+    fn svg(self) -> &'static str {
+        match self {
+            MenuIcon::Day => include_str!("../assets/icons/sun.svg"),
+            MenuIcon::Night => include_str!("../assets/icons/moon.svg"),
+            MenuIcon::Auto => include_str!("../assets/icons/clock.svg"),
+            MenuIcon::Settings => include_str!("../assets/icons/settings.svg"),
+            MenuIcon::Exit => include_str!("../assets/icons/power.svg"),
+            MenuIcon::Close => include_str!("../assets/icons/x.svg"),
+            MenuIcon::ChevronLeft => include_str!("../assets/icons/chevron-left.svg"),
+            MenuIcon::ChevronRight => include_str!("../assets/icons/chevron-right.svg"),
+            MenuIcon::ArrowUp => include_str!("../assets/icons/arrow-up.svg"),
+            MenuIcon::ArrowDown => include_str!("../assets/icons/arrow-down.svg"),
+        }
+    }
+
+    /// The colour it is drawn in (0xRRGGBB).
+    fn color(self) -> u32 {
+        match self {
+            MenuIcon::Day => 0xFFD54F,
+            MenuIcon::Night => 0xB8C8FF,
+            MenuIcon::Auto => 0x8AB4F8,
+            MenuIcon::Settings | MenuIcon::Close => 0xC4C7C5,
+            MenuIcon::Exit => 0xF28B82,
+            MenuIcon::ChevronLeft => 0xFFFFFF,
+            MenuIcon::ChevronRight => 0xA8A8A8,
+            MenuIcon::ArrowUp | MenuIcon::ArrowDown => 0xE6E6E6,
+        }
+    }
 }
 
-fn rays(x: f64, y: f64, c: f64, r0: f64, r1: f64, w: f64) -> f64 {
-    let mut a: f64 = 0.0;
-    for i in 0..8 {
-        let t = i as f64 * std::f64::consts::PI / 4.0;
-        let (dx, dy) = (t.cos(), t.sin());
-        a = a.max(seg(x, y, (c + dx * r0, c + dy * r0), (c + dx * r1, c + dy * r1), w));
-    }
-    a
+fn parse(kind: MenuIcon, rgb: u32) -> Result<Tree, String> {
+    let svg = kind.svg().replace("currentColor", &format!("#{rgb:06X}"));
+    Tree::from_str(&svg, &Options::default(), &Default::default()).map_err(|e| format!("{kind:?}: {e}"))
 }
 
-pub fn shape(kind: MenuIcon, x: f64, y: f64, s: f64) -> (f64, u32) {
-    let c = (s - 1.0) / 2.0;
-    match kind {
-        MenuIcon::Day => (disk(x, y, c, c, s * 0.2).max(rays(x, y, c, s * 0.31, s * 0.44, s * 0.09)), 0xFFD54F),
-        MenuIcon::Night => (
-            disk(x, y, c, c, s * 0.38) * (1.0 - disk(x, y, c + s * 0.24, c - s * 0.16, s * 0.32)),
-            0xB8C8FF,
-        ),
-        // Outline icons: Lucide's own paths (24-unit grid, 2-unit round strokes).
-        MenuIcon::Auto => (outline(Outline::Clock, x, y, s), 0x8AB4F8),
-        MenuIcon::Settings => (outline(Outline::Settings, x, y, s), 0xC4C7C5),
-        MenuIcon::Exit => (outline(Outline::Power, x, y, s), 0xF28B82),
-        MenuIcon::Close => (outline(Outline::X, x, y, s), 0xC4C7C5),
-        MenuIcon::ChevronLeft => (outline(Outline::ChevronLeft, x, y, s), 0xFFFFFF),
-        MenuIcon::ChevronRight => (outline(Outline::ChevronRight, x, y, s), 0xA8A8A8),
-        MenuIcon::ArrowUp => (outline(Outline::ArrowUp, x, y, s), 0xE6E6E6),
-        MenuIcon::ArrowDown => (outline(Outline::ArrowDown, x, y, s), 0xE6E6E6),
+/// The parsed icon, cached.
+fn tree(kind: MenuIcon) -> Rc<Tree> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<(MenuIcon, u32), Rc<Tree>>> = RefCell::new(HashMap::new());
     }
+    let rgb = kind.color();
+    CACHE.with(|c| {
+        c.borrow_mut()
+            .entry((kind, rgb))
+            .or_insert_with(|| Rc::new(parse(kind, rgb).expect("built-in icons are valid (tested)")))
+            .clone()
+    })
+}
+
+/// Draw a `size`-px icon with its top-left corner at (x, y).
+pub fn draw(target: &mut PixmapMut, kind: MenuIcon, x: f32, y: f32, size: f32) {
+    let t = tree(kind);
+    let k = size / t.size().width();
+    resvg::render(&t, Transform::from_scale(k, k).post_translate(x, y), target);
 }
 
 /// Straight-alpha RGBA pixels of a `size`-px icon, for the tray menu.
 pub fn rgba(kind: MenuIcon, size: u32) -> Vec<u8> {
-    let s = size as f64;
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let (a, rgb) = shape(kind, x as f64, y as f64, s);
-            out.extend([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, (a.clamp(0.0, 1.0) * 255.0).round() as u8]);
-        }
-    }
-    out
-}
-
-// ---------------------------------------------------------------------------
-// Lucide icons (https://lucide.dev, ISC licence), drawn from their SVG paths.
-// They are built into the program, so they are parsed once and trusted: the
-// test below proves every one parses, which makes the `expect` unreachable.
-
-use std::sync::OnceLock;
-
-use crate::svg::{self, Lines};
-
-#[derive(Clone, Copy)]
-enum Outline {
-    Settings,
-    Power,
-    Clock,
-    ChevronLeft,
-    ChevronRight,
-    ArrowUp,
-    ArrowDown,
-    X,
-}
-
-/// SVG path data, in `Outline` order.
-const OUTLINES: [&str; 8] = [
-    // settings
-    "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
-    "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04",                // power
-    "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2", // clock
-    "M15 18 9 12 15 6",                                     // chevron-left
-    "M9 18 15 12 9 6",                                      // chevron-right
-    "M5 12l7-7 7 7 M12 19V5",                               // arrow-up
-    "M12 5v14 M19 12l-7 7-7-7",                             // arrow-down
-    "M18 6 6 18 M6 6l12 12",                                // x
-];
-
-fn parsed() -> &'static [Lines] {
-    static PARSED: OnceLock<Vec<Lines>> = OnceLock::new();
-    PARSED.get_or_init(|| {
-        OUTLINES.iter().map(|d| svg::flatten(d).expect("built-in icon paths are valid (tested)")).collect()
-    })
-}
-
-/// Coverage at pixel (x, y) of an s-px icon: Lucide's 2-unit stroke on a 24-unit grid.
-fn outline(icon: Outline, x: f64, y: f64, s: f64) -> f64 {
-    svg::stroke(&parsed()[icon as usize], 24.0, 2.0, x, y, s)
+    let Some(mut px) = Pixmap::new(size, size) else { return Vec::new() };
+    draw(&mut px.as_mut(), kind, 0.0, 0.0, size as f32);
+    px.pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -124,10 +114,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_built_in_outline_parses() {
-        for d in OUTLINES {
-            let lines = svg::flatten(d).unwrap_or_else(|e| panic!("{d}: {e}"));
-            assert!(lines.iter().all(|l| l.len() >= 2), "{d}: empty stroke");
+    fn every_built_in_icon_parses_and_draws() {
+        for kind in MenuIcon::ALL {
+            parse(kind, kind.color()).unwrap_or_else(|e| panic!("{e}"));
+            assert!(rgba(kind, 24).chunks(4).any(|p| p[3] > 200), "{kind:?} draws nothing");
         }
     }
 }

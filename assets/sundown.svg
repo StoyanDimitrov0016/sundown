@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+  <!-- Sundown's app icon, "sunset tile": a dusk sky, the sun setting on the
+       horizon and a crescent moon. Rendered into sundown.ico by a test. -->
+  <defs>
+    <linearGradient id="dusk" gradientUnits="userSpaceOnUse" x1="0" y1="1" x2="0" y2="15">
+      <stop offset="0" stop-color="#2A3570"/>
+      <stop offset="1" stop-color="#F08A55"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="0.8" y="0.8" width="18.4" height="18.4" rx="4.8"/></clipPath>
+    <mask id="bite">
+      <rect width="20" height="20" fill="#fff"/>
+      <circle cx="15.4" cy="4.8" r="2.5" fill="#000"/>
+    </mask>
+  </defs>
+  <rect x="0.8" y="0.8" width="18.4" height="18.4" rx="4.8" fill="url(#dusk)"/>
+  <rect x="0" y="14.8" width="20" height="5.2" fill="#3B2433" clip-path="url(#tile)"/>
+  <path d="M5.2 14.8A4.8 4.8 0 0 1 14.8 14.8Z" fill="#FFD866"/>
+  <circle cx="14" cy="6" r="3" fill="#F2F4FF" mask="url(#bite)"/>
+</svg>
