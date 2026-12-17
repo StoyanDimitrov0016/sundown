@@ -205,6 +205,12 @@ fn click(h: Hit) {
         Hit::Step(t, sign) => app::act(Action::Timing(t, sign * FADE_STEP)),
         Hit::Autostart => app::act(Action::ToggleAutostart),
         Hit::Close => hide(),
+        // The island only exists while there is a problem.
+        Hit::Problem => {
+            if app::with(|a| a.view().problem.is_some()) == Some(true) {
+                app::act(Action::Report);
+            }
+        }
         Hit::Exit => {
             hide();
             crate::tray::quit();

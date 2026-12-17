@@ -1,6 +1,6 @@
 //! Drawing the panel's two pages from a [`View`] and a [`Layout`].
 
-use windows_sys::Win32::Graphics::Gdi::{DrawTextW, SelectObject, SetTextColor, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_WORDBREAK, HDC, HFONT};
+use windows_sys::Win32::Graphics::Gdi::{DrawTextW, SelectObject, SetTextColor, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_WORDBREAK, HDC, HFONT};
 
 use super::layout::{Hit, Layout, Page, Slider, SwitchRow, PRESETS};
 use crate::app::{LineAction, Sky, Timing, View};
@@ -106,7 +106,10 @@ unsafe fn main(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) {
     switch_text(dc, fonts, m.auto, "Switch automatically", &line, colour);
     let (x, _, z) = icon_box(m.settings, s);
     text(dc, fonts.body, "Settings", R { x: x + z + 12.0 * s, ..m.settings }, TEXT, DT_LEFT);
-    shortcut_footer(f, fonts, m.shortcuts, &v.shortcut_keys, s);
+    match &v.problem {
+        Some(p) => problem_island(f, fonts, m.island, p, ui.hover == Hit::Problem, s),
+        None => shortcut_footer(f, fonts, m.shortcuts, &v.shortcut_keys, s),
+    }
 }
 
 /// One piece of the shortcut footer.
@@ -141,6 +144,21 @@ unsafe fn footer_widths(dc: HDC, fonts: &Fonts, parts: &[Part], s: f64) -> Vec<f
 
 fn footer_total(widths: &[f64], s: f64) -> f64 {
     widths.iter().sum::<f64>() + FOOTER_GAP * s * (widths.len().max(1) - 1) as f64
+}
+
+/// A problem as a small floating card; clicking it opens the diagnostic report.
+unsafe fn problem_island(f: &mut Frame, fonts: &Fonts, r: R, message: &str, hover: bool, s: f64) {
+    let cz = (16.0 * s).round();
+    {
+        let mut c = f.canvas();
+        c.rrect(r, 10.0 * s, ACCENT);
+        c.rrect(r.inset(s.max(1.0)), 9.0 * s, if hover { CARD_HOVER } else { CARD });
+        c.icon(MenuIcon::ChevronRight, r.x + r.w - cz - 8.0 * s, r.y + (r.h - cz) / 2.0, cz);
+    }
+    // Centre the one or two lines vertically.
+    let body = R { x: r.x + 12.0 * s, y: r.y, w: r.w - cz - 28.0 * s, h: r.h };
+    let h = wrapped_height(f.dc, fonts.small, message, body.w);
+    wrapped_text(f.dc, fonts.small, message, R { y: r.y + ((r.h - h) / 2.0).max(0.0), h, ..body }, TEXT);
 }
 
 /// The shortcuts as key caps, centred in `r`.
@@ -241,9 +259,6 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
         text(dc, fonts.body, "+", row.plus, TEXT, DT_CENTER);
     }
     switch_text(dc, fonts, st.autostart, "Open when Windows starts", "So the fades still work after a restart", SUBTEXT);
-    if let Some(p) = &v.problem {
-        wrapped_text(dc, fonts.small, p, st.info, ACCENT);
-    }
     // Quieter than the other rows: stopping the app is the rare action.
     let (x, _, z) = icon_box(st.exit, s);
     text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, SUBTEXT, DT_LEFT);
@@ -274,6 +289,15 @@ unsafe fn wrapped_text(dc: HDC, font: HFONT, s: &str, r: R, rgb: u32) {
     let mut rc = r.rect();
     let w: Vec<u16> = s.encode_utf16().collect();
     DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut rc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+}
+
+/// Height of `s` wrapped to `w` px.
+unsafe fn wrapped_height(dc: HDC, font: HFONT, s: &str, w: f64) -> f64 {
+    SelectObject(dc, font as _);
+    let mut rc = R { x: 0.0, y: 0.0, w, h: 0.0 }.rect();
+    let t: Vec<u16> = s.encode_utf16().collect();
+    DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut rc, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+    (rc.bottom - rc.top) as f64
 }
 
 /// The sky card: gradient, stars at night, horizon, the arc and the sun or moon on it.

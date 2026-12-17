@@ -37,6 +37,8 @@ pub enum Hit {
     Autostart,
     Close,
     Exit,
+    /// The problem island at the bottom of the main page (only drawn when there is a problem).
+    Problem,
 }
 
 impl Hit {
@@ -78,8 +80,10 @@ pub struct Main {
     pub divider: R,
     pub auto: SwitchRow,
     pub settings: R,
-    /// Keyboard shortcuts, drawn as key caps along the bottom.
+    /// Keyboard shortcuts as key caps along the bottom.
     pub shortcuts: R,
+    /// A problem, when there is one: an island floating over the shortcuts.
+    pub island: R,
 }
 
 /// One section of the Settings page: a titled light slider and two fade times.
@@ -96,8 +100,6 @@ pub struct Settings {
     pub night: Section,
     pub divider: R,
     pub autostart: SwitchRow,
-    /// A problem with settings or shortcuts, if there is one.
-    pub info: R,
     /// Stops the app entirely (the × only hides the panel).
     pub exit: R,
 }
@@ -153,8 +155,8 @@ fn switch_row(st: &mut Stack, x_text: f64) -> SwitchRow {
 
 fn stepper(st: &mut Stack) -> Stepper {
     let s = st.s;
-    let row = st.row(32.0);
-    let b = 28.0 * s;
+    let row = st.row(30.0);
+    let b = 26.0 * s;
     // label | − | value (all the room that's left) | +
     let label = R { w: STEPPER_LABEL * s, ..row };
     let minus = R { x: label.x + label.w, y: row.y + (row.h - b) / 2.0, w: b, h: b };
@@ -194,43 +196,42 @@ fn main_page(s: f64, extra: f64) -> (Main, f64) {
     let settings = menu_row(&mut st, 40.0);
     st.gap(6.0);
     st.y += share;
-    let shortcuts = st.row(26.0);
-    st.gap(12.0);
-    (Main { sky, light, presets, divider, auto, settings, shortcuts }, st.y)
+    let shortcuts = st.row(32.0);
+    st.gap(10.0);
+    // Floats over the footer, a little taller than it, so two lines fit.
+    let island = R { x: shortcuts.x - 6.0 * s, y: shortcuts.y - 4.0 * s, w: shortcuts.w + 12.0 * s, h: shortcuts.h + 8.0 * s };
+    (Main { sky, light, presets, divider, auto, settings, shortcuts, island }, st.y)
 }
 
 fn section(st: &mut Stack) -> Section {
     let title = st.row(20.0);
-    st.gap(4.0);
+    st.gap(2.0);
     let light = slider(st);
-    st.gap(6.0);
+    st.gap(4.0);
     let start = stepper(st);
-    st.gap(6.0);
+    st.gap(4.0);
     let length = stepper(st);
     Section { title, light, start, length }
 }
 
-/// Settings page: a Day and a Night section, then start-up and Exit.
-/// `extra` px are spread between the groups instead of leaving a gap at the bottom.
+/// Settings page: a Day and a Night section, then start-up with Exit right
+/// under it. `extra` px go between the sections and above the divider, never
+/// between start-up and Exit.
 fn settings_page(s: f64, extra: f64) -> (Settings, f64) {
     let mut st = Stack::new(PAD * s, (WIDTH - 2.0 * PAD) * s, 48.0, s);
-    let share = extra / 3.0;
+    let share = extra / 2.0;
     let day = section(&mut st);
-    st.gap(18.0);
+    st.gap(12.0);
     st.y += share;
     let night = section(&mut st);
-    st.gap(14.0);
+    st.gap(10.0);
     st.y += share;
     let divider = R { x: 0.0, w: WIDTH * s, ..st.row(1.0) };
-    st.gap(8.0);
+    st.gap(6.0);
     let autostart = switch_row(&mut st, PAD * s);
-    st.gap(6.0);
-    let info = st.row(34.0); // two lines, for a problem message
-    st.gap(6.0);
-    st.y += share;
     let exit = menu_row(&mut st, 40.0);
-    st.gap(8.0);
-    (Settings { day, night, divider, autostart, info, exit }, st.y)
+    st.gap(6.0);
+    (Settings { day, night, divider, autostart, exit }, st.y)
 }
 
 pub fn layout(dpi: u32) -> Layout {
@@ -262,7 +263,7 @@ impl Layout {
             Page::Main => {
                 let mut v = vec![(self.close, Hit::Close), (m.light.grab, Hit::Light)];
                 v.extend(m.presets.iter().enumerate().map(|(i, r)| (*r, Hit::Preset(i))));
-                v.extend([(m.auto.sub, Hit::AutoLine), (m.auto.row, Hit::Auto), (m.settings, Hit::OpenSettings)]);
+                v.extend([(m.auto.sub, Hit::AutoLine), (m.auto.row, Hit::Auto), (m.settings, Hit::OpenSettings), (m.island, Hit::Problem)]);
                 v
             }
             Page::Settings => {
