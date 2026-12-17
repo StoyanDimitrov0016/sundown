@@ -35,3 +35,44 @@ pub fn windows_version() -> String {
     let product = if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product };
     format!("{product} {} (build {build})", read("DisplayVersion").unwrap_or_default())
 }
+
+/// The Start menu shortcut that makes the app findable in Windows search.
+pub fn start_menu_entry() -> Option<std::path::PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(std::path::PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Sundown.lnk"))
+}
+
+/// Create (or update) the Start menu shortcut to `exe`.
+pub fn add_to_start_menu(exe: &std::path::Path) -> Result<(), String> {
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+    let lnk = start_menu_entry().ok_or("APPDATA is not set")?;
+    let dir = exe.parent().ok_or("exe has no folder")?;
+    unsafe {
+        // S_FALSE (already initialised on this thread) is fine; real failures surface below.
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| e.message())?;
+        link.SetPath(&HSTRING::from(exe.as_os_str())).map_err(|e| e.message())?;
+        link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str())).map_err(|e| e.message())?;
+        link.SetDescription(&HSTRING::from("Dims your monitor after sunset")).map_err(|e| e.message())?;
+        let file: IPersistFile = link.cast().map_err(|e| e.message())?;
+        file.Save(&HSTRING::from(lnk.as_os_str()), true).map_err(|e| e.message())?;
+    }
+    Ok(())
+}
+
+/// Start `exe` on its own, so it outlives the terminal or process that started
+/// it (a console's job object would otherwise close it along with the console).
+pub fn launch_detached(exe: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let dir = exe.parent().unwrap_or(std::path::Path::new("."));
+    let start = |flags| std::process::Command::new(exe).current_dir(dir).creation_flags(flags).spawn().map(drop);
+    // Breaking away is refused when the job doesn't allow it; then start normally.
+    start(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
+        .or_else(|_| start(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP))
+}

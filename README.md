@@ -36,7 +36,7 @@ cargo build --release
 target\release\sundown.exe install
 ```
 
-`install` copies the app to `%LOCALAPPDATA%\Programs\Sundown` and starts it from there. Running it again from a newer build replaces the running copy and keeps your settings. Turn on **Open when Windows starts** in the tray menu or in Settings, so the fade still works after a restart.
+`install` copies the app to `%LOCALAPPDATA%\Programs\Sundown`, adds **Sundown** to the Start menu, turns on **Open when Windows starts** (so the fade keeps working after a restart) and starts it. Running it again from a newer build replaces the running copy and keeps your settings, including start-up if you turned it off.
 
 The same exe also works from a terminal:
 

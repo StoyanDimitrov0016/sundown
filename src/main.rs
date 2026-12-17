@@ -168,8 +168,8 @@ fn cli(args: &[String]) -> i32 {
     }
 }
 
-/// Copy the app (and its settings) to the per-user Programs folder, move
-/// "start with Windows" there if it was on, and start it from there.
+/// Copy the app (and its settings) to the per-user Programs folder, add it to
+/// the Start menu, point "start with Windows" there, and start it from there.
 fn install() -> i32 {
     let Ok(local) = std::env::var("LOCALAPPDATA") else {
         eprintln!("LOCALAPPDATA is not set");
@@ -222,16 +222,23 @@ fn install() -> i32 {
             }
         }
     }
-    let was_autostart = startup::command().is_some();
-    if was_autostart {
+    // No Start menu entry yet means a first install: then also start with
+    // Windows, which is what keeps the evening fade working. Reinstalls keep
+    // whatever was chosen in Settings.
+    let first_install = platform::shell::start_menu_entry().is_some_and(|l| !l.exists());
+    if let Err(e) = platform::shell::add_to_start_menu(&target) {
+        eprintln!("warning: couldn't add Sundown to the Start menu: {e}");
+    }
+    let autostart = first_install || startup::command().is_some();
+    if autostart {
         if let Err(e) = startup::set_for(Some(&target)) {
-            eprintln!("warning: start with Windows still points at the old copy: {e}");
+            eprintln!("warning: couldn't set start with Windows: {e}");
         }
     }
-    match std::process::Command::new(&target).current_dir(&target_dir).spawn() {
-        Ok(_) => {
-            println!("installed to {}", target_dir.display());
-            println!("started it from there{}", if was_autostart { "; start with Windows now points there" } else { "" });
+    match platform::shell::launch_detached(&target) {
+        Ok(()) => {
+            println!("installed to {}, added to the Start menu", target_dir.display());
+            println!("started it from there{}", if autostart { "; it starts with Windows" } else { "" });
             0
         }
         Err(e) => {
