@@ -85,25 +85,6 @@ For anything else, right-click the tray icon and choose **Diagnostic report**. I
 
 It leaves out your location and your Windows user name, so it's safe to paste into an issue, or to give to a coding agent.
 
-## Code layout
-
-The core is plain Rust that never calls Windows and is covered by `cargo test`. Everything that talks to Windows sits behind `platform/`.
-
-| Module | Job |
-|---|---|
-| `app` | State and behaviour: takes `Action`s, produces the `View` the windows draw. |
-| `schedule` | Today's day / fade / night plan, and the `Autopilot` that follows it and pauses after manual changes. |
-| `light` | The single 0–100% light scale ↔ monitor brightness and contrast. |
-| `sun` | Sunrise and sunset in local time (the astronomy is the `sunrise` crate's). |
-| `config` | `settings.json`: load, check and save. |
-| `problems`, `report` | The closed list of things that can go wrong, the log, and the diagnostic report. |
-| `platform/` | Windows: `monitor` (DDC/CI worker thread), `startup` (Run key), `location`, `hotkeys`, `theme` (light or dark), `shell`, `clock`. |
-| `tray`, `panel`, `osd` | The windows: tray icon and menu, the panel (`layout`, `paint`, input), the shortcut popup. |
-| `draw`, `icon`, `assets/icons/` | Shapes drawn with tiny-skia, icons (SVG files, Lucide plus a sun and a moon) drawn with resvg, text with GDI. |
-| `build.rs`, `assets/`, `app_icon` | The app icon and version details: `app_icon` draws the sunset tile into `assets/sundown.ico` (rendered from `assets/sundown.svg`; a test keeps them in sync) and `build.rs` embeds `assets/sundown.rc` with embed-resource. |
-
-`docs/screenshots.ps1` regenerates the four screenshots from the installed app, in both themes (it starts the app with `SUNDOWN_THEME=dark` or `light`, which overrides the Windows setting).
-
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The outline icons are from [Lucide](https://lucide.dev) (ISC).
