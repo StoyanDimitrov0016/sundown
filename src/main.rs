@@ -43,9 +43,12 @@ use platform::startup;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        tray::run();
-        return;
+    // Opened by the user (Start menu, search, the exe): show the panel, so
+    // they see it running. Started with Windows: stay quietly in the tray.
+    match args.first().map(String::as_str) {
+        None => return tray::run(true),
+        Some(startup::FLAG) => return tray::run(false),
+        _ => {}
     }
     // GUI-subsystem binary: borrow the parent's console for CLI output.
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };

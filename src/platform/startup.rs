@@ -15,8 +15,12 @@ use crate::platform::shell::wide;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Sundown";
 
+/// Added to the start-up command, so a sign-in start stays in the tray
+/// instead of opening the panel.
+pub const FLAG: &str = "--startup";
+
 fn command_for(exe: &Path) -> String {
-    format!("\"{}\"", exe.display())
+    format!("\"{}\" {FLAG}", exe.display())
 }
 
 fn this_exe() -> Result<PathBuf, String> {

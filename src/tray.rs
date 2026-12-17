@@ -34,6 +34,8 @@ const WM_MONITOR: u32 = WM_APP + 2;
 const WM_LOCATION: u32 = WM_APP + 3;
 /// The app's state changed: redraw.
 const WM_CHANGED: u32 = WM_APP + 4;
+/// Sent by a second launch: show the panel of this, the running copy.
+const WM_OPEN: u32 = WM_APP + 5;
 const TIMER_ID: usize = 1;
 /// Often enough that the evening fade moves in imperceptible single steps.
 const TICK_MS: u32 = 15_000;
@@ -57,13 +59,20 @@ thread_local! {
     static MENU_ICONS: Cell<[HBITMAP; 2]> = const { Cell::new([null_mut(); 2]) };
 }
 
-pub fn run() {
+/// Run the tray app; `show_panel` opens the panel once it's up.
+pub fn run(show_panel: bool) {
     unsafe {
         // Crisp menu and panel at non-100% scaling.
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        // Single instance.
+        // Single instance: a second launch asks the running copy to show its
+        // panel (letting it take the foreground) and leaves.
         CreateMutexW(null(), 0, wide("Local\\SundownTray").as_ptr());
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            let running = FindWindowW(wide(WND_CLASS).as_ptr(), null());
+            if show_panel && !running.is_null() {
+                AllowSetForegroundWindow(ASFW_ANY);
+                PostMessageW(running, WM_OPEN, 0, 0);
+            }
             return;
         }
 
@@ -100,6 +109,9 @@ pub fn run() {
         update_icon(NIM_ADD);
         locate(true);
         SetTimer(hwnd, TIMER_ID, TICK_MS, None);
+        if show_panel {
+            panel::show();
+        }
 
         let mut msg: MSG = zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
@@ -257,6 +269,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 osd::show(app::with(|a| a.light()).flatten(), "Light");
             }
             redraw();
+            0
+        }
+        WM_OPEN => {
+            panel::show();
             0
         }
         WM_CHANGED => {
