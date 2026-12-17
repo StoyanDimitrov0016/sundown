@@ -1,21 +1,21 @@
-//! The resident part: a hidden window that owns the tray icon, the right-click
-//! menu, the shortcuts and the timers, and routes their messages to the app.
+//! The resident part: a hidden window that owns the timers and routes the
+//! tray icon's, menu's and shortcuts' events to the app. The tray icon and its
+//! menu come from the `tray-icon` crate (which also restores the icon after
+//! Explorer restarts); their events are posted to this window, so everything
+//! runs in one place, in order.
 //! Idle cost is one blocked message loop and one blocked worker thread.
 
-use std::cell::Cell;
-use std::mem::{size_of, zeroed};
+use std::cell::{Cell, RefCell};
+use std::mem::zeroed;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::HBITMAP;
+use tray_icon::menu::{CheckMenuItem, ContextMenu, Icon as MenuImage, IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::{self, Action, App};
@@ -42,21 +42,22 @@ const TICK_MS: u32 = 15_000;
 /// One shortcut press / wheel notch moves the light this much.
 pub const NUDGE: f64 = 0.05;
 
-const ID_OPEN: usize = 10;
-const ID_AUTOSTART: usize = 11;
-const ID_EXIT: usize = 12;
-const ID_REPORT: usize = 13;
+// Menu item ids.
+const ID_OPEN: &str = "open";
+const ID_AUTOSTART: &str = "autostart";
+const ID_REPORT: &str = "report";
+const ID_EXIT: &str = "exit";
 
-static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 /// Result handed from the location thread to the window thread.
 static LOCATION_RESULT: Mutex<Option<Result<Fix, String>>> = Mutex::new(None);
 
 thread_local! {
     static HWND_: Cell<HWND> = const { Cell::new(null_mut()) };
-    static ICON: Cell<HICON> = const { Cell::new(null_mut()) };
+    static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
+    /// The right-click menu and its check item, built once.
+    static MENU: RefCell<Option<(Menu, CheckMenuItem)>> = const { RefCell::new(None) };
     /// A shortcut changed the light: show the popup once the monitor has it.
     static OSD_PENDING: Cell<bool> = const { Cell::new(false) };
-    static MENU_ICONS: Cell<[HBITMAP; 2]> = const { Cell::new([null_mut(); 2]) };
 }
 
 /// Run the tray app; `show_panel` opens the panel once it's up.
@@ -89,8 +90,15 @@ pub fn run(show_panel: bool) {
         }
         HWND_.with(|h| h.set(hwnd));
         theme::dark_menus(hwnd);
-        TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::Relaxed);
-        MENU_ICONS.with(|m| m.set([icon::menu_bitmap(MenuIcon::Settings), icon::menu_bitmap(MenuIcon::Exit)]));
+        MENU.with(|m| *m.borrow_mut() = build_menu());
+        // Clicks on the tray icon arrive on tray-icon's own window: forward them.
+        let h = hwnd as isize;
+        TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+            if let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, .. } = e {
+                let kind = if button == MouseButton::Right { WM_RBUTTONUP } else { WM_LBUTTONUP };
+                PostMessageW(h as HWND, WM_TRAY, 0, kind as LPARAM);
+            }
+        }));
 
         let post = |msg: u32| {
             let h = hwnd as isize;
@@ -106,7 +114,7 @@ pub fn run(show_panel: bool) {
         });
         // The worker was just started and cannot have stopped yet.
         let _ = worker.send(Cmd::Refresh);
-        update_icon(NIM_ADD);
+        add_icon();
         locate(true);
         SetTimer(hwnd, TIMER_ID, TICK_MS, None);
         if show_panel {
@@ -141,77 +149,69 @@ fn locate(force: bool) {
     });
 }
 
-fn update_icon(op: u32) {
-    let Some(tip) = app::with(|a| a.tooltip()) else { return };
-    let icon = ICON.with(|i| {
-        if i.get().is_null() {
-            i.set(icon::app_icon());
-        }
-        i.get()
-    });
-    unsafe {
-        let mut nid: NOTIFYICONDATAW = zeroed();
-        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-        nid.hWnd = HWND_.with(Cell::get);
-        nid.uID = 1;
-        nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-        nid.uCallbackMessage = WM_TRAY;
-        nid.hIcon = icon;
-        let tip: Vec<u16> = tip.encode_utf16().take(nid.szTip.len() - 1).collect();
-        nid.szTip[..tip.len()].copy_from_slice(&tip);
-        if Shell_NotifyIconW(op, &nid) == 0 && op == NIM_MODIFY {
-            Shell_NotifyIconW(NIM_ADD, &nid);
-        }
+fn add_icon() {
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    // 1 = the icon's resource id, written by build.rs.
+    let Ok(icon) = Icon::from_resource(1, Some((size, size))) else {
+        return crate::problems::log("the app icon resource is missing");
+    };
+    let tray = TrayIconBuilder::new()
+        .with_icon(icon)
+        .with_tooltip(app::with(|a| a.tooltip()).unwrap_or_default())
+        // The menu is shown by `show_menu`, owned by the dark-themed window.
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(false)
+        .build();
+    match tray {
+        Ok(t) => TRAY.with(|c| *c.borrow_mut() = Some(t)),
+        Err(e) => crate::problems::log(&format!("couldn't add the tray icon: {e}")),
     }
 }
 
-fn remove_icon() {
-    unsafe {
-        let mut nid: NOTIFYICONDATAW = zeroed();
-        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-        nid.hWnd = HWND_.with(Cell::get);
-        nid.uID = 1;
-        Shell_NotifyIconW(NIM_DELETE, &nid);
-    }
+fn update_tooltip() {
+    let Some(tip) = app::with(|a| a.tooltip()) else { return };
+    TRAY.with(|t| {
+        if let Some(t) = t.borrow().as_ref() {
+            let _ = t.set_tooltip(Some(tip));
+        }
+    });
 }
 
 /// The right-click menu. The panel has everything else.
-fn show_menu(hwnd: HWND) {
-    let [open_icon, exit_icon] = MENU_ICONS.with(Cell::get);
-    let cmd = unsafe {
-        let m = CreatePopupMenu();
-        let add = |flags: u32, id: usize, text: &str, bmp: HBITMAP| {
-            AppendMenuW(m, flags, id, wide(text).as_ptr());
-            if !bmp.is_null() {
-                let mut mii: MENUITEMINFOW = zeroed();
-                mii.cbSize = size_of::<MENUITEMINFOW>() as u32;
-                mii.fMask = MIIM_BITMAP;
-                mii.hbmpItem = bmp;
-                SetMenuItemInfoW(m, id as u32, 0, &mii);
-            }
-        };
-        add(MF_STRING, ID_OPEN, "Open Sundown", open_icon);
-        SetMenuDefaultItem(m, ID_OPEN as u32, 0);
-        let checked = if startup::enabled() { MF_CHECKED } else { 0 };
-        add(MF_STRING | checked, ID_AUTOSTART, "Open when Windows starts", null_mut());
-        add(MF_SEPARATOR, 0, "", null_mut());
-        add(MF_STRING, ID_REPORT, "Diagnostic report", null_mut());
-        add(MF_STRING, ID_EXIT, "Exit", exit_icon);
+fn build_menu() -> Option<(Menu, CheckMenuItem)> {
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    let image = |k| MenuImage::from_rgba(icon::rgba(k, size), size, size).ok();
+    let autostart = CheckMenuItem::with_id(ID_AUTOSTART, "Open when Windows starts", true, false, None);
+    let menu = Menu::with_items(&[
+        &IconMenuItem::with_id(ID_OPEN, "Open Sundown", true, image(MenuIcon::Settings), None),
+        &autostart,
+        &PredefinedMenuItem::separator(),
+        &MenuItem::with_id(ID_REPORT, "Diagnostic report", true, None),
+        &IconMenuItem::with_id(ID_EXIT, "Exit", true, image(MenuIcon::Exit), None),
+    ])
+    .ok()?;
+    Some((menu, autostart))
+}
 
-        let mut pt: POINT = zeroed();
-        GetCursorPos(&mut pt);
-        SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, null());
-        PostMessageW(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(m);
-        cmd as usize
-    };
-    match cmd {
-        ID_OPEN => panel::show(),
-        ID_AUTOSTART => app::act(Action::ToggleAutostart),
-        ID_REPORT => app::act(Action::Report),
-        ID_EXIT => quit(),
-        _ => {}
+fn show_menu(hwnd: HWND) {
+    let shown = MENU.with(|m| {
+        let m = m.borrow();
+        let Some((menu, autostart)) = m.as_ref() else { return false };
+        autostart.set_checked(startup::enabled());
+        // Returns once the menu closes; the choice is queued as a MenuEvent.
+        unsafe { menu.show_context_menu_for_hwnd(hwnd as isize, None) }
+    });
+    if !shown {
+        return;
+    }
+    while let Ok(e) = MenuEvent::receiver().try_recv() {
+        match e.id.as_ref() {
+            ID_OPEN => panel::show(),
+            ID_AUTOSTART => app::act(Action::ToggleAutostart),
+            ID_REPORT => app::act(Action::Report),
+            ID_EXIT => quit(),
+            _ => {}
+        }
     }
 }
 
@@ -231,7 +231,7 @@ fn on_hotkey(key: Hotkey) {
 }
 
 fn redraw() {
-    update_icon(NIM_MODIFY);
+    update_tooltip();
     panel::refresh();
 }
 
@@ -290,12 +290,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             1
         }
         WM_DESTROY => {
-            remove_icon();
+            TRAY.with(|t| t.borrow_mut().take()); // removes the icon
             PostQuitMessage(0);
-            0
-        }
-        m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => {
-            update_icon(NIM_ADD); // Explorer restarted: put the icon back
             0
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),

@@ -1,33 +1,13 @@
-//! The app icon (from the exe's resources) and the menu/panel icons, drawn in code.
-
-use std::ptr::{null, null_mut};
-
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-};
-use windows_sys::core::PCWSTR;
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, LoadImageW, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON};
+//! The menu and panel icons, drawn in code.
 
 fn disk(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> f64 {
     let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
     (r - d + 0.5).clamp(0.0, 1.0)
 }
 
-/// The app's icon, "sunset tile", from the exe's resources (see `app_icon`
-/// for where it is drawn), at the size Windows uses for tray icons.
-pub fn app_icon() -> HICON {
-    unsafe {
-        let size = GetSystemMetrics(SM_CXSMICON).max(16);
-        // 1 = the icon's resource id, written by build.rs.
-        LoadImageW(GetModuleHandleW(null()), 1 as PCWSTR, IMAGE_ICON, size, size, LR_DEFAULTCOLOR) as HICON
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Menu icons: small premultiplied-alpha bitmaps drawn from simple shapes.
 
-use windows_sys::Win32::Graphics::Gdi::HBITMAP;
 
 #[derive(Clone, Copy)]
 pub enum MenuIcon {
@@ -80,38 +60,17 @@ pub fn shape(kind: MenuIcon, x: f64, y: f64, s: f64) -> (f64, u32) {
     }
 }
 
-/// A 32-bit premultiplied ARGB bitmap for `MENUITEMINFOW::hbmpItem`.
-pub fn menu_bitmap(kind: MenuIcon) -> HBITMAP {
-    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+/// Straight-alpha RGBA pixels of a `size`-px icon, for the tray menu.
+pub fn rgba(kind: MenuIcon, size: u32) -> Vec<u8> {
     let s = size as f64;
-    unsafe {
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..std::mem::zeroed()
-        };
-        let mut bits: *mut core::ffi::c_void = null_mut();
-        let bmp = CreateDIBSection(null_mut(), &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if bmp.is_null() || bits.is_null() {
-            return null_mut();
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (a, rgb) = shape(kind, x as f64, y as f64, s);
+            out.extend([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, (a.clamp(0.0, 1.0) * 255.0).round() as u8]);
         }
-        let px = std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize);
-        for y in 0..size {
-            for x in 0..size {
-                let (a, rgb) = shape(kind, x as f64, y as f64, s);
-                let a = a.clamp(0.0, 1.0);
-                let ch = |shift: u32| ((((rgb >> shift) & 0xFF) as f64) * a).round() as u32;
-                px[(y * size + x) as usize] =
-                    (((a * 255.0).round() as u32) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
-            }
-        }
-        bmp
     }
+    out
 }
 
 // ---------------------------------------------------------------------------
