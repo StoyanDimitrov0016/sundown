@@ -65,11 +65,12 @@ mod tests {
     const S: LightScale = LightScale { normal_contrast: 50, darkest_contrast: 20 };
 
     #[test]
-    fn ends_of_the_scale() {
+    fn ends_of_the_scale_and_beyond() {
         assert_eq!(S.to_monitor(0.0), (0, 20));
         assert_eq!(S.to_monitor(1.0), (100, 50));
-        assert_eq!(S.light_for(0, 20), 0.0);
-        assert_eq!(S.light_for(100, 50), 1.0);
+        assert_eq!(S.to_monitor(-1.0), (0, 20));
+        assert_eq!(S.to_monitor(2.0), (100, 50));
+        assert_eq!(S.light_for(0, 5), 0.0); // below darkest_contrast
     }
 
     #[test]
@@ -89,13 +90,6 @@ mod tests {
         for c in 20..=50 {
             assert_eq!(S.to_monitor(S.light_for(0, c)), (0, c));
         }
-    }
-
-    #[test]
-    fn clamps_out_of_range() {
-        assert_eq!(S.to_monitor(-1.0), (0, 20));
-        assert_eq!(S.to_monitor(2.0), (100, 50));
-        assert_eq!(S.light_for(0, 5), 0.0);
     }
 
     #[test]

@@ -401,6 +401,14 @@ mod tests {
             }
             let settings_text = R { w: m.settings.w - (16.0 + 20.0 + 12.0 + 32.0) * s, ..m.settings };
             c.fit(fonts.body, &["Settings"], settings_text);
+            // A problem replaces the shortcut hints with an island of one or two lines.
+            let body_w = m.island.w - (16.0 + 28.0) * s;
+            for message in crate::problems::examples().iter().filter_map(|p| p.message()) {
+                let h = unsafe { wrapped_height(dc, fonts.small, &message, body_w) };
+                if h > m.island.h {
+                    c.problems.push(format!("{dpi} dpi: problem {message:?} needs {h:.0}px, has {:.0}px", m.island.h));
+                }
+            }
             for keys in keys_sets {
                 let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
                 let w = unsafe { footer_total(&footer_widths(dc, &fonts, &footer_parts(&keys), s), s) };

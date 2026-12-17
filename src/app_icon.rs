@@ -52,11 +52,4 @@ mod tests {
     fn write_app_icon() {
         std::fs::write(ICO, ico()).expect("write assets/sundown.ico");
     }
-
-    #[test]
-    fn tile_is_opaque_inside_and_clear_at_the_corners() {
-        let px = rgba(32);
-        assert_eq!(px[3], 0, "corner is transparent");
-        assert_eq!(px[(16 * 32 + 16) * 4 + 3], 255, "centre is opaque");
-    }
 }

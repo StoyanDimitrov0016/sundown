@@ -62,12 +62,18 @@ pub fn at(year: i32, month: u32, day: u32, minute: i32, utc_offset: i32) -> Now 
 mod tests {
     use super::*;
 
+    fn near(got: i32, h: i32, m: i32) -> bool {
+        (got - (h * 60 + m)).abs() <= 3
+    }
+
     #[test]
-    fn london_mid_december() {
-        // Published tables: sunrise 08:02, sunset 15:52 GMT.
-        let (rise, set) = sun_times(&at(2026, 12, 16, 720, 0), 51.51, -0.13).unwrap();
-        assert!((rise - (8 * 60 + 2)).abs() <= 3, "sunrise {}", hhmm(rise));
-        assert!((set - (15 * 60 + 52)).abs() <= 3, "sunset {}", hhmm(set));
+    fn local_times_west_and_east_of_utc() {
+        // Published tables for 16 December. New York is UTC-5; Tokyo is UTC+9,
+        // where sunrise falls on the previous day in UTC.
+        let (rise, set) = sun_times(&at(2026, 12, 16, 720, -300), 40.71, -74.01).unwrap();
+        assert!(near(rise, 7, 14) && near(set, 16, 31), "New York {} - {}", hhmm(rise), hhmm(set));
+        let (rise, set) = sun_times(&at(2026, 12, 16, 720, 540), 35.68, 139.69).unwrap();
+        assert!(near(rise, 6, 44) && near(set, 16, 29), "Tokyo {} - {}", hhmm(rise), hhmm(set));
     }
 
     #[test]

@@ -122,6 +122,19 @@ pub fn recent(n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| l.to_string()).collect()
 }
 
+/// One of each problem, with long details, for tests.
+#[cfg(test)]
+pub fn examples() -> Vec<Problem> {
+    vec![
+        Problem::NoMonitor,
+        Problem::SettingsUnreadable("expected `,` at line 12 column 5".into()),
+        Problem::SettingsUnsaved("Access is denied. (os error 5)".into()),
+        Problem::Startup("saving the start-up entry failed: Access is denied.".into()),
+        Problem::ShortcutsTaken(vec!["Ctrl+Alt+Win+Up".into(), "Ctrl+Alt+Win+Down".into(), "Ctrl+Alt+Win+A".into()]),
+        Problem::Location("Location is turned off".into()),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,20 +158,5 @@ mod tests {
         assert_eq!(p.headline(), None);
         let p = problems(&[Problem::NoMonitor, Problem::Location("off".into())]);
         assert!(p.headline().is_some_and(|m| m.contains("DDC/CI")));
-    }
-
-    #[test]
-    fn every_message_is_short_enough_for_two_panel_lines() {
-        let all = [
-            Problem::NoMonitor,
-            Problem::SettingsUnreadable("expected `,` at line 12 column 5".into()),
-            Problem::SettingsUnsaved(String::new()),
-            Problem::Startup(String::new()),
-            Problem::ShortcutsTaken(vec!["Ctrl+Alt+Win+Up".into()]),
-        ];
-        for p in all {
-            let m = p.message().unwrap_or_default();
-            assert!(m.len() <= 80, "{m}");
-        }
     }
 }
