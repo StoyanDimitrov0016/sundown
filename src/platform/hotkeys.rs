@@ -1,9 +1,10 @@
-//! Global keyboard shortcuts: modifiers from settings + Up / Down / A.
+//! Global keyboard shortcuts: modifiers from settings + Up / Down / A, through
+//! Tauri's `global-hotkey` crate. Presses are posted to the app's window.
 
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_DOWN, VK_UP,
-};
+use std::cell::RefCell;
+
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hotkey {
@@ -12,17 +13,17 @@ pub enum Hotkey {
     ToggleAuto,
 }
 
-const ALL: [(Hotkey, u32, &str); 3] = [
-    (Hotkey::Brighter, VK_UP as u32, "Up"),
-    (Hotkey::Dimmer, VK_DOWN as u32, "Down"),
-    (Hotkey::ToggleAuto, 'A' as u32, "A"),
+/// Each shortcut's key, name, and whether holding it repeats.
+const ALL: [(Hotkey, Code, &str, bool); 3] = [
+    (Hotkey::Brighter, Code::ArrowUp, "Up", true),
+    (Hotkey::Dimmer, Code::ArrowDown, "Down", true),
+    (Hotkey::ToggleAuto, Code::KeyA, "A", false),
 ];
 
-impl Hotkey {
-    /// The hotkey for a WM_HOTKEY id.
-    pub fn from_id(id: usize) -> Option<Hotkey> {
-        ALL.get(id.checked_sub(1)?).map(|k| k.0)
-    }
+thread_local! {
+    static MANAGER: RefCell<Option<GlobalHotKeyManager>> = const { RefCell::new(None) };
+    /// What is registered now, to unregister and to map presses back.
+    static ACTIVE: RefCell<Vec<(HotKey, Hotkey)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// What got registered, for showing in the panel.
@@ -34,16 +35,16 @@ pub struct Registered {
     pub taken: Vec<String>,
 }
 
-/// "ctrl+alt+win" -> (MOD_ flags, "Ctrl+Alt+Win"). Unknown words are ignored.
-fn parse(spec: &str) -> (u32, String) {
-    let mut mods = 0;
+/// "ctrl+alt+win" -> (modifiers, "Ctrl+Alt+Win"). Unknown words are ignored.
+fn parse(spec: &str) -> (Modifiers, String) {
+    let mut mods = Modifiers::empty();
     let mut names = Vec::new();
     for part in spec.split('+').map(|p| p.trim().to_lowercase()) {
         let (m, n) = match part.as_str() {
-            "ctrl" | "control" => (MOD_CONTROL, "Ctrl"),
-            "alt" => (MOD_ALT, "Alt"),
-            "shift" => (MOD_SHIFT, "Shift"),
-            "win" => (MOD_WIN, "Win"),
+            "ctrl" | "control" => (Modifiers::CONTROL, "Ctrl"),
+            "alt" => (Modifiers::ALT, "Alt"),
+            "shift" => (Modifiers::SHIFT, "Shift"),
+            "win" => (Modifiers::META, "Win"),
             _ => continue,
         };
         mods |= m;
@@ -52,22 +53,53 @@ fn parse(spec: &str) -> (u32, String) {
     (mods, names.join("+"))
 }
 
-/// (Re)register the shortcuts on `hwnd`.
-pub fn register(hwnd: HWND, spec: &str) -> Registered {
+/// Call once: `on_press(id)` runs for every press; pass the id to `which`.
+pub fn listen(on_press: impl Fn(u32) + Send + Sync + 'static) {
+    GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+        if e.state == HotKeyState::Pressed {
+            on_press(e.id);
+        }
+    }));
+}
+
+/// The shortcut a press id belongs to.
+pub fn which(id: u32) -> Option<Hotkey> {
+    ACTIVE.with(|a| a.borrow().iter().find(|(k, _)| k.id() == id).map(|(_, h)| *h))
+}
+
+/// (Re)register the shortcuts.
+pub fn register(spec: &str) -> Registered {
     let (mods, label) = parse(spec);
     let mut out = Registered { label, taken: Vec::new() };
-    for i in 0..ALL.len() {
-        unsafe { UnregisterHotKey(hwnd, i as i32 + 1) };
-    }
-    if mods == 0 {
-        return out;
-    }
-    for (i, (key, vk, name)) in ALL.iter().enumerate() {
-        let m = if *key == Hotkey::ToggleAuto { mods | MOD_NOREPEAT } else { mods };
-        if unsafe { RegisterHotKey(hwnd, i as i32 + 1, m, *vk) } == 0 {
-            out.taken.push(format!("{}+{}", out.label, name));
+    MANAGER.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.is_none() {
+            match GlobalHotKeyManager::new() {
+                Ok(manager) => *m = Some(manager),
+                Err(e) => crate::problems::log(&format!("shortcuts unavailable: {e}")),
+            }
         }
-    }
+        let Some(manager) = m.as_ref() else {
+            out.taken = ALL.iter().map(|(_, _, name, _)| format!("{}+{name}", out.label)).collect();
+            return;
+        };
+        ACTIVE.with(|a| {
+            let mut active = a.borrow_mut();
+            for (key, _) in active.drain(..) {
+                let _ = manager.unregister(key);
+            }
+            if mods.is_empty() {
+                return;
+            }
+            for (which, code, name, repeat) in ALL {
+                let key = HotKey::new_with_repeat(Some(mods), code, repeat);
+                match manager.register(key) {
+                    Ok(()) => active.push((key, which)),
+                    Err(_) => out.taken.push(format!("{}+{name}", out.label)),
+                }
+            }
+        });
+    });
     out
 }
 
@@ -77,16 +109,8 @@ mod tests {
 
     #[test]
     fn parses_modifiers() {
-        assert_eq!(parse("ctrl+alt+win"), (MOD_CONTROL | MOD_ALT | MOD_WIN, "Ctrl+Alt+Win".into()));
-        assert_eq!(parse(" Shift + CTRL "), (MOD_SHIFT | MOD_CONTROL, "Shift+Ctrl".into()));
-        assert_eq!(parse(""), (0, String::new()));
-    }
-
-    #[test]
-    fn ids_map_back() {
-        assert_eq!(Hotkey::from_id(1), Some(Hotkey::Brighter));
-        assert_eq!(Hotkey::from_id(3), Some(Hotkey::ToggleAuto));
-        assert_eq!(Hotkey::from_id(0), None);
-        assert_eq!(Hotkey::from_id(9), None);
+        assert_eq!(parse("ctrl+alt+win"), (Modifiers::CONTROL | Modifiers::ALT | Modifiers::META, "Ctrl+Alt+Win".into()));
+        assert_eq!(parse(" Shift + CTRL "), (Modifiers::SHIFT | Modifiers::CONTROL, "Shift+Ctrl".into()));
+        assert_eq!(parse(""), (Modifiers::empty(), String::new()));
     }
 }

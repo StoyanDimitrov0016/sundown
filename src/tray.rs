@@ -36,6 +36,8 @@ const WM_LOCATION: u32 = WM_APP + 3;
 const WM_CHANGED: u32 = WM_APP + 4;
 /// Sent by a second launch: show the panel of this, the running copy.
 const WM_OPEN: u32 = WM_APP + 5;
+/// A shortcut was pressed; wParam is its id.
+const WM_SHORTCUT: u32 = WM_APP + 6;
 const TIMER_ID: usize = 1;
 /// Often enough that the evening fade moves in imperceptible single steps.
 const TICK_MS: u32 = 15_000;
@@ -91,6 +93,10 @@ pub fn run(show_panel: bool) {
         HWND_.with(|h| h.set(hwnd));
         theme::dark_menus(hwnd);
         MENU.with(|m| *m.borrow_mut() = build_menu());
+        let h = hwnd as isize;
+        hotkeys::listen(move |id| {
+            PostMessageW(h as HWND, WM_SHORTCUT, id as WPARAM, 0);
+        });
         // Clicks on the tray icon arrive on tray-icon's own window: forward them.
         let h = hwnd as isize;
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
@@ -108,7 +114,7 @@ pub fn run(show_panel: bool) {
         let worker = monitor::spawn(state.clone(), post(WM_MONITOR));
         app::init(App::new(worker.clone(), state, post(WM_CHANGED)));
         app::with(|a| {
-            let keys = hotkeys::register(hwnd, &a.settings().hotkeys);
+            let keys = hotkeys::register(&a.settings().hotkeys);
             a.set_hotkeys(keys);
             a.tick();
         });
@@ -245,8 +251,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             0
         }
-        WM_HOTKEY => {
-            if let Some(k) = Hotkey::from_id(wp) {
+        WM_SHORTCUT => {
+            if let Some(k) = hotkeys::which(wp as u32) {
                 on_hotkey(k);
             }
             0
