@@ -7,8 +7,8 @@
 //! `cargo test -- --ignored write_app_icon` to regenerate the file.
 
 /// Sizes in the .ico: small icons at 100-250% scaling, and larger ones for
-/// search and the Start menu (Windows scales the 64 px one up for bigger views).
-pub const SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+/// search, the Start menu and Explorer's big views.
+pub const SIZES: [u32; 10] = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 
 fn in_disk(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> bool {
     (x - cx).powi(2) + (y - cy).powi(2) <= r * r
@@ -79,43 +79,18 @@ pub fn pixels(size: u32) -> Vec<u32> {
     px
 }
 
-/// A .ico file: one 32-bit image per size in `SIZES`.
+/// A .ico file with one image per size in `SIZES` (the `ico` crate stores
+/// them as PNG, since the tile's edges are anti-aliased).
 pub fn ico() -> Vec<u8> {
-    let images: Vec<Vec<u8>> = SIZES.iter().map(|&s| dib(s)).collect();
+    let mut dir = ico::IconDir::new(ico::ResourceType::Icon);
+    for &size in &SIZES {
+        // ARGB words -> RGBA bytes
+        let rgba = pixels(size).iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect();
+        let image = ico::IconImage::from_rgba_data(size, size, rgba);
+        dir.add_entry(ico::IconDirEntry::encode(&image).expect("encoding an in-memory image"));
+    }
     let mut out = Vec::new();
-    out.extend([0u16, 1, SIZES.len() as u16].iter().flat_map(|v| v.to_le_bytes()));
-    let mut offset = 6 + 16 * SIZES.len() as u32;
-    for (&s, img) in SIZES.iter().zip(&images) {
-        let dim = if s >= 256 { 0 } else { s as u8 };
-        out.extend([dim, dim, 0, 0]);
-        out.extend(1u16.to_le_bytes()); // planes
-        out.extend(32u16.to_le_bytes()); // bits per pixel
-        out.extend((img.len() as u32).to_le_bytes());
-        out.extend(offset.to_le_bytes());
-        offset += img.len() as u32;
-    }
-    images.iter().for_each(|i| out.extend(i));
-    out
-}
-
-/// One icon image: a BITMAPINFOHEADER (height doubled for the mask), the
-/// pixels bottom-up as BGRA, then an all-zero 1-bit mask (alpha does the work).
-fn dib(size: u32) -> Vec<u8> {
-    let px = pixels(size);
-    let mut out = Vec::new();
-    for v in [40u32, size, size * 2] {
-        out.extend(v.to_le_bytes());
-    }
-    out.extend(1u16.to_le_bytes());
-    out.extend(32u16.to_le_bytes());
-    out.extend([0u8; 24]); // compression, image size, resolution, colours: all 0
-    for row in (0..size).rev() {
-        for x in 0..size {
-            out.extend(px[(row * size + x) as usize].to_le_bytes()); // ARGB as u32 = BGRA bytes
-        }
-    }
-    let mask_row = size.div_ceil(32) * 4;
-    out.extend(vec![0u8; (mask_row * size) as usize]);
+    dir.write(&mut out).expect("writing to memory");
     out
 }
 
