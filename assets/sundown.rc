@@ -1,0 +1,33 @@
+// Resources embedded in sundown.exe by build.rs (through embed-resource).
+
+// The app icon; the app loads it by this id (1).
+1 ICON "sundown.ico"
+
+// What Task Manager, Explorer's Details tab and search show for the exe.
+// build.rs passes the version from Cargo.toml.
+#define STR2(x) #x
+#define STR(x) STR2(x)
+
+1 VERSIONINFO
+FILEVERSION VER_MAJOR, VER_MINOR, VER_PATCH, 0
+PRODUCTVERSION VER_MAJOR, VER_MINOR, VER_PATCH, 0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Sundown"
+            VALUE "ProductName", "Sundown"
+            VALUE "FileVersion", STR(VER_MAJOR) "." STR(VER_MINOR) "." STR(VER_PATCH)
+            VALUE "ProductVersion", STR(VER_MAJOR) "." STR(VER_MINOR) "." STR(VER_PATCH)
+            VALUE "OriginalFilename", "sundown.exe"
+            VALUE "LegalCopyright", "MIT licence"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

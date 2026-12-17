@@ -91,7 +91,7 @@ The core is plain Rust that never calls Windows and is covered by `cargo test`. 
 | `platform/` | Windows: `monitor` (DDC/CI worker thread), `startup` (Run key), `location`, `hotkeys`, `theme` (dark menus), `shell`, `clock`. |
 | `tray`, `panel`, `osd` | The windows: tray icon and menu, the panel (`layout`, `paint`, input), the shortcut popup. |
 | `draw`, `icon`, `svg` | Software drawing with anti-aliasing, the icons, and the SVG path flattening for the Lucide icons. |
-| `build.rs`, `assets/`, `app_icon` | The app icon: `app_icon` draws the sunset tile into `assets/sundown.ico` (a test keeps them in sync) and `build.rs` embeds it in the exe. |
+| `build.rs`, `assets/`, `app_icon` | The app icon and version details: `app_icon` draws the sunset tile into `assets/sundown.ico` (a test keeps them in sync) and `build.rs` embeds `assets/sundown.rc` with embed-resource. |
 
 `docs/screenshots.ps1` regenerates the two screenshots from the running app.
 
