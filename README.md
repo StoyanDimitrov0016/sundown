@@ -3,12 +3,12 @@
 Your monitor's own buttons can't go darker than brightness 0, and changing it every evening by hand gets old. Sundown is a tiny Windows tray app that does both for you. It sets an external monitor's light over DDC/CI, the same channel the monitor's buttons use, and fades it down after sunset.
 
 <p align="center">
-  <img src="docs/main.png" width="360" alt="The panel: a night sky arc with the moon, the Light slider with presets, and the automatic switch">
+  <img src="docs/main-dark.png" width="360" alt="The panel: the sun's path between sunrise and sunset, the Light slider with presets, and the automatic switch">
   &nbsp;
-  <img src="docs/settings.png" width="360" alt="Settings: day light, night light, when the fade starts and how long it takes">
+  <img src="docs/settings-dark.png" width="360" alt="Settings: the day and night light levels, when each fade starts and how long it takes">
 </p>
 
-It's a native Rust program using plain Win32. There's no browser engine, runtime or background service. At idle it uses about 3 MB of memory and checks the schedule every 15 seconds. The executable is about 450 KB.
+It's a small native Rust program: no browser engine, runtime or background service. At idle it uses about 5 MB of memory and checks the schedule every 15 seconds. The executable is about 1.5 MB.
 
 ## What it does
 
@@ -17,9 +17,15 @@ It's a native Rust program using plain Win32. There's no browser engine, runtime
 - **Manual wins.** Change the light by hand and the schedule pauses until its next change. The panel says "Paused until 07:51 · Resume now".
 - **Sunset where you are.** It gets the location from Windows, the same service Night light uses. No network calls.
 - **Shortcuts.** `Ctrl+Alt+Win` with `↑` / `↓` changes the light by 5%, and `A` turns automatic on or off.
-- **Light or dark.** The panel follows Windows' app mode (Settings > Personalization > Colors), and switches when you do.
+- **Light or dark.** The panel follows Windows' app mode (*Settings → Personalization → Colors*), and switches when you do.
 
-Left-click the tray icon for the panel. Right-click it for:
+<p align="center">
+  <img src="docs/main-light.png" width="360" alt="The panel in the light theme">
+  &nbsp;
+  <img src="docs/settings-light.png" width="360" alt="Settings in the light theme">
+</p>
+
+Left-click the tray icon, or open **Sundown** from the Start menu or search, for the panel. Right-click the tray icon for:
 - **Open when Windows starts**
 - **Diagnostic report**
 - **Exit**
@@ -31,6 +37,8 @@ Left-click the tray icon for the panel. Right-click it for:
 - For automatic dimming: location turned on in Windows (*Settings → Privacy & security → Location*). Or set `latitude` and `longitude` in `settings.json` yourself.
 
 ## Install
+
+You need [Rust](https://rustup.rs) with the default MSVC toolchain on Windows (its Visual Studio Build Tools include the resource compiler that embeds the icon).
 
 ```powershell
 cargo build --release
@@ -62,7 +70,7 @@ Everything lives next to the exe:
 
 ## When something goes wrong
 
-Problems the app knows about show at the bottom of the panel, in plain words:
+Problems the app knows about show as a highlighted card at the bottom of the panel, in plain words. Click it for the diagnostic report. They are:
 - no monitor answered over DDC/CI
 - `settings.json` can't be read or saved
 - the start-up entry can't be changed
@@ -94,7 +102,7 @@ The core is plain Rust that never calls Windows and is covered by `cargo test`. 
 | `draw`, `icon`, `assets/icons/` | Shapes drawn with tiny-skia, icons (SVG files, Lucide plus a sun and a moon) drawn with resvg, text with GDI. |
 | `build.rs`, `assets/`, `app_icon` | The app icon and version details: `app_icon` draws the sunset tile into `assets/sundown.ico` (rendered from `assets/sundown.svg`; a test keeps them in sync) and `build.rs` embeds `assets/sundown.rc` with embed-resource. |
 
-`docs/screenshots.ps1` regenerates the two screenshots from the running app.
+`docs/screenshots.ps1` regenerates the four screenshots from the installed app, in both themes (it starts the app with `SUNDOWN_THEME=dark` or `light`, which overrides the Windows setting).
 
 ## Licence
 
