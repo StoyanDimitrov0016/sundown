@@ -41,7 +41,7 @@ const WM_SHORTCUT: u32 = WM_APP + 6;
 const TIMER_ID: usize = 1;
 /// Often enough that the evening fade moves in imperceptible single steps.
 const TICK_MS: u32 = 15_000;
-/// One shortcut press / wheel notch moves the light this much.
+/// The light's step: one shortcut press, and the marks the slider snaps to.
 pub const NUDGE: f64 = 0.05;
 
 // Menu item ids.

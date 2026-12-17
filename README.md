@@ -86,10 +86,10 @@ The core is plain Rust that never calls Windows and is covered by `cargo test`. 
 | `app` | State and behaviour: takes `Action`s, produces the `View` the windows draw. |
 | `schedule` | Today's day / fade / night plan, and the `Autopilot` that follows it and pauses after manual changes. |
 | `light` | The single 0–100% light scale ↔ monitor brightness and contrast. |
-| `sun` | Sunrise and sunset (NOAA approximation). |
+| `sun` | Sunrise and sunset in local time (the astronomy is the `sunrise` crate's). |
 | `config` | `settings.json`: load, check and save. |
 | `problems`, `report` | The closed list of things that can go wrong, the log, and the diagnostic report. |
-| `platform/` | Windows: `monitor` (DDC/CI worker thread), `startup` (Run key), `location`, `hotkeys`, `theme` (dark menus), `shell`, `clock`. |
+| `platform/` | Windows: `monitor` (DDC/CI worker thread), `startup` (Run key), `location`, `hotkeys`, `theme` (light or dark), `shell`, `clock`. |
 | `tray`, `panel`, `osd` | The windows: tray icon and menu, the panel (`layout`, `paint`, input), the shortcut popup. |
 | `draw`, `icon`, `assets/icons/` | Shapes drawn with tiny-skia, icons (SVG files, Lucide plus a sun and a moon) drawn with resvg, text with GDI. |
 | `build.rs`, `assets/`, `app_icon` | The app icon and version details: `app_icon` draws the sunset tile into `assets/sundown.ico` (rendered from `assets/sundown.svg`; a test keeps them in sync) and `build.rs` embeds `assets/sundown.rc` with embed-resource. |

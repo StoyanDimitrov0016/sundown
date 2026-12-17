@@ -1,7 +1,7 @@
-//! The Windows app theme (light or dark), and popup menus that follow it. Win32 has no public API
-//! for this; these are the uxtheme.dll exports Explorer and Notepad use
-//! (ordinals 133/135/136, stable since Windows 10 1903). If they are missing
-//! menus simply stay light.
+//! The Windows app theme (light or dark), read from the registry, and popup
+//! menus that follow it. Win32 has no public API for dark menus; these are the
+//! uxtheme.dll exports Explorer and Notepad use (ordinals 133/135/136, stable
+//! since Windows 10 1903). If they are missing, menus simply stay light.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
