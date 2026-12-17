@@ -46,7 +46,13 @@ pub fn light() -> bool {
 }
 
 /// Windows' "Choose your app mode" setting; dark if it can't be read.
+/// `SUNDOWN_THEME=light` or `dark` overrides it, for docs/screenshots.ps1.
 fn read_light() -> bool {
+    match std::env::var("SUNDOWN_THEME").as_deref() {
+        Ok("light") => return true,
+        Ok("dark") => return false,
+        _ => {}
+    }
     CURRENT_USER
         .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
         .and_then(|k| k.get_u32("AppsUseLightTheme"))
