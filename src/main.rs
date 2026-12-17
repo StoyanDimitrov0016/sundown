@@ -12,6 +12,8 @@
 //!   sundown install         copy to %LOCALAPPDATA%\Programs\Sundown and start it there
 
 mod app;
+#[cfg(test)]
+mod app_icon;
 mod config;
 mod draw;
 mod icon;

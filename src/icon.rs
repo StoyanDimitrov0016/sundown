@@ -1,112 +1,26 @@
-//! Icons drawn in code (no resource files): the tray icon and the menu/panel icons.
+//! The app icon (from the exe's resources) and the menu/panel icons, drawn in code.
 
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    CreateDIBSection, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, SM_CXSMICON,
-};
+use windows_sys::core::PCWSTR;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, LoadImageW, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON};
 
 fn disk(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> f64 {
     let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
     (r - d + 0.5).clamp(0.0, 1.0)
 }
 
-fn in_disk(x: f64, y: f64, cx: f64, cy: f64, r: f64) -> bool {
-    (x - cx).powi(2) + (y - cy).powi(2) <= r * r
-}
-
-fn in_rrect(x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> bool {
-    let (cx, cy) = (x.clamp(x0 + r, x1 - r), y.clamp(y0 + r, y1 - r));
-    x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x - cx).powi(2) + (y - cy).powi(2) <= r * r
-}
-
-fn mix(a: u32, b: u32, t: f64) -> u32 {
-    let ch = |sh: u32| {
-        let (x, y) = (((a >> sh) & 0xFF) as f64, ((b >> sh) & 0xFF) as f64);
-        ((x + (y - x) * t).round() as u32) << sh
-    };
-    ch(16) | ch(8) | ch(0)
-}
-
-/// The tray icon, "sunset tile": a rounded tile with a dusk gradient, the sun
-/// setting on the horizon and a crescent moon. Designed on a 20-unit grid and
-/// rendered with 6x6 supersampling at whatever size Windows asks for.
+/// The app's icon, "sunset tile", from the exe's resources (see `app_icon`
+/// for where it is drawn), at the size Windows uses for tray icons.
 pub fn app_icon() -> HICON {
-    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
-    let k = 20.0 / size as f64; // pixels -> design units
-    const SS: usize = 6;
-    type Layer = (fn(f64, f64) -> bool, fn(f64, f64) -> u32);
-    // Layers, painted in order: (inside?, colour at that point)
-    let layers: [Layer; 4] = [
-        (|x, y| in_rrect(x, y, 0.8, 0.8, 19.2, 19.2, 4.8),
-         |_, y| mix(0x2A3570, 0xF08A55, ((y / 20.0 - 0.05) / 0.70).clamp(0.0, 1.0))),
-        (|x, y| in_rrect(x, y, 0.8, 0.8, 19.2, 19.2, 4.8) && y > 14.8, |_, _| 0x3B2433),
-        (|x, y| in_disk(x, y, 10.0, 14.8, 4.8) && y <= 14.8, |_, _| 0xFFD866),
-        (|x, y| in_disk(x, y, 14.0, 6.0, 3.0) && !in_disk(x, y, 15.4, 4.8, 2.5), |_, _| 0xF2F4FF),
-    ];
-    let mut px = vec![0u32; (size * size) as usize];
-    for py in 0..size {
-        for pxi in 0..size {
-            // premultiplied accumulation
-            let (mut r, mut g, mut b, mut a) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-            for (inside, colour) in layers.iter() {
-                let mut hits = 0usize;
-                let mut col = 0u32;
-                for j in 0..SS {
-                    for i in 0..SS {
-                        let x = (pxi as f64 + (i as f64 + 0.5) / SS as f64) * k;
-                        let y = (py as f64 + (j as f64 + 0.5) / SS as f64) * k;
-                        if inside(x, y) {
-                            if hits == 0 {
-                                col = colour(x, y);
-                            }
-                            hits += 1;
-                        }
-                    }
-                }
-                let cov = hits as f64 / (SS * SS) as f64;
-                if cov > 0.0 {
-                    r = ((col >> 16) & 0xFF) as f64 * cov + r * (1.0 - cov);
-                    g = ((col >> 8) & 0xFF) as f64 * cov + g * (1.0 - cov);
-                    b = (col & 0xFF) as f64 * cov + b * (1.0 - cov);
-                    a = cov + a * (1.0 - cov);
-                }
-            }
-            if a > 0.0 {
-                // icons take straight (non-premultiplied) alpha
-                let un = |v: f64| ((v / a).round() as u32).min(255);
-                px[(py * size + pxi) as usize] = (((a * 255.0).round() as u32) << 24) | (un(r) << 16) | (un(g) << 8) | un(b);
-            }
-        }
-    }
     unsafe {
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader = BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..std::mem::zeroed()
-        };
-        let mut bits: *mut core::ffi::c_void = null_mut();
-        let color = CreateDIBSection(null_mut(), &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-        if color.is_null() || bits.is_null() {
-            return null_mut();
-        }
-        std::ptr::copy_nonoverlapping(px.as_ptr(), bits as *mut u32, px.len());
-        let row = ((size + 15) / 16 * 2) as usize;
-        let mask_bits = vec![0u8; row * size as usize];
-        let mask = CreateBitmap(size, size, 1, 1, mask_bits.as_ptr() as *const _);
-        let info = ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-        let icon = CreateIconIndirect(&info);
-        DeleteObject(color);
-        DeleteObject(mask);
-        icon
+        let size = GetSystemMetrics(SM_CXSMICON).max(16);
+        // 1 = the icon's resource id, written by build.rs.
+        LoadImageW(GetModuleHandleW(null()), 1 as PCWSTR, IMAGE_ICON, size, size, LR_DEFAULTCOLOR) as HICON
     }
 }
 
