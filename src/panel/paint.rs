@@ -226,7 +226,7 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
         let cz = (16.0 * s).round();
         c.icon(MenuIcon::ChevronLeft, l.header.x - 2.0 * s, l.header.y + (l.header.h - cz) / 2.0, cz);
         for (sec, icon, _, value, hit) in &sections {
-            c.icon(*icon, sec.title.x, sec.title.y + (sec.title.h - iz) / 2.0, iz);
+            c.icon(*icon, sec.light.label.x, sec.light.label.y + (sec.light.label.h - iz) / 2.0, iz);
             c.slider(sec.light.track, *value, s, ui.active(*hit));
         }
         for (t, row) in st.steppers() {
@@ -249,8 +249,9 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     let dc = f.dc;
     text(dc, fonts.title, "Settings", header_text, pal().text, DT_LEFT);
     for (sec, _, title, value, _) in &sections {
-        text(dc, fonts.small, title, R { x: sec.title.x + iz + 8.0 * s, ..sec.title }, pal().subtext, DT_LEFT);
-        slider_label(dc, fonts, sec.light, "Light", &format!("{}%", (value * 100.0).round()));
+        let label = sec.light.label;
+        text(dc, fonts.small, title, R { x: label.x + iz + 8.0 * s, ..label }, pal().subtext, DT_LEFT);
+        text(dc, fonts.body, &format!("{}%", (value * 100.0).round()), label, pal().subtext, DT_RIGHT);
     }
     for (i, (t, row)) in st.steppers().into_iter().enumerate() {
         text(dc, fonts.body, stepper_label(t), row.label, pal().text, DT_LEFT);
@@ -417,8 +418,7 @@ mod tests {
                 }
             }
 
-            c.fit(fonts.body, &["Light", "100%"], st.day.light.label);
-            c.fit(fonts.small, &["NIGHT"], R { w: st.night.title.w - 22.0 * s, ..st.night.title });
+            c.fit(fonts.body, &["NIGHT", "100%"], R { w: st.night.light.label.w - 22.0 * s, ..st.night.light.label });
             for (t, row) in st.steppers() {
                 c.fit(fonts.body, &[stepper_label(t)], row.label);
                 for min in t.values() {

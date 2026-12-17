@@ -88,8 +88,8 @@ pub struct Main {
 
 /// One section of the Settings page: a titled light slider and two fade times.
 #[derive(Clone, Copy, Default)]
+/// A Day or Night section: its title row doubles as the light slider's label.
 pub struct Section {
-    pub title: R,
     pub light: Slider,
     pub start: Stepper,
     pub length: Stepper,
@@ -204,14 +204,12 @@ fn main_page(s: f64, extra: f64) -> (Main, f64) {
 }
 
 fn section(st: &mut Stack) -> Section {
-    let title = st.row(20.0);
-    st.gap(2.0);
     let light = slider(st);
     st.gap(4.0);
     let start = stepper(st);
     st.gap(4.0);
     let length = stepper(st);
-    Section { title, light, start, length }
+    Section { light, start, length }
 }
 
 /// Settings page: a Day and a Night section, then start-up with Exit right
