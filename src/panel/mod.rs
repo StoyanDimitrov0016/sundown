@@ -78,6 +78,7 @@ pub fn toggle() {
 pub fn show() {
     let hwnd = window();
     unsafe {
+        style_popup(hwnd); // the theme may have changed since it was created
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);

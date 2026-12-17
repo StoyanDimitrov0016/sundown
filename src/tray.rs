@@ -287,6 +287,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_SETTINGCHANGE => {
             theme::refresh(); // light/dark switch in Windows settings
+            MENU.with(|m| *m.borrow_mut() = build_menu()); // icon colours
+            panel::refresh();
             DefWindowProcW(hwnd, msg, wp, lp)
         }
         WM_POWERBROADCAST => {

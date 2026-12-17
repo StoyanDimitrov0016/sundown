@@ -17,6 +17,7 @@ It's a native Rust program using plain Win32. There's no browser engine, runtime
 - **Manual wins.** Change the light by hand and the schedule pauses until its next change. The panel says "Paused until 07:51 · Resume now".
 - **Sunset where you are.** It gets the location from Windows, the same service Night light uses. No network calls.
 - **Shortcuts.** `Ctrl+Alt+Win` with `↑` / `↓` changes the light by 5%, and `A` turns automatic on or off.
+- **Light or dark.** The panel follows Windows' app mode (Settings > Personalization > Colors), and switches when you do.
 
 Left-click the tray icon for the panel. Right-click it for:
 - **Open when Windows starts**

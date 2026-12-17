@@ -55,6 +55,7 @@ pub fn show(light: Option<f64>, label: &str) {
     CONTENT.with(|c| *c.borrow_mut() = (light, label.to_string()));
     let h = window();
     unsafe {
+        style_popup(h); // the theme may have changed since it was created
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
@@ -86,18 +87,18 @@ unsafe fn paint(hwnd: HWND) {
     let top = R { x: text_x, y: 10.0 * s, w: w as f64 - text_x - pad, h: 22.0 * s };
     {
         let mut c = f.canvas();
-        c.fill(BG);
+        c.fill(pal().bg);
         let icon = if light.unwrap_or(1.0) < 0.15 { MenuIcon::Night } else { MenuIcon::Day };
         c.icon(icon, pad, (h as f64 - isz) / 2.0, isz);
         if let Some(v) = light {
             let track = R { x: text_x, y: 44.0 * s, w: top.w, h: 4.0 * s };
-            c.rrect(track, track.h / 2.0, LINE);
-            c.rrect(R { w: (track.w * v).max(track.h), ..track }, track.h / 2.0, ACCENT);
+            c.rrect(track, track.h / 2.0, pal().line);
+            c.rrect(R { w: (track.w * v).max(track.h), ..track }, track.h / 2.0, pal().accent);
         }
     }
-    text(f.dc, fonts.body, &label, top, TEXT, DT_LEFT);
+    text(f.dc, fonts.body, &label, top, pal().text, DT_LEFT);
     let pct = light.map_or("no monitor".into(), |v| format!("{}%", (v * 100.0).round()));
-    text(f.dc, fonts.body, &pct, top, SUBTEXT, DT_RIGHT);
+    text(f.dc, fonts.body, &pct, top, pal().subtext, DT_RIGHT);
     f.present(hdc);
     EndPaint(hwnd, &ps);
 }

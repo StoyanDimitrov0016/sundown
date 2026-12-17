@@ -55,8 +55,20 @@ impl MenuIcon {
         }
     }
 
-    /// The colour it is drawn in (0xRRGGBB).
+    /// The colour it is drawn in (0xRRGGBB), for the current theme.
     fn color(self) -> u32 {
+        if !crate::draw::pal().dark {
+            return match self {
+                MenuIcon::Day => 0xE6A100,
+                MenuIcon::Night => 0x5A6BC0,
+                MenuIcon::Auto => 0x1A73E8,
+                MenuIcon::Settings | MenuIcon::Close => 0x5F6368,
+                MenuIcon::Exit => 0xD93025,
+                MenuIcon::ChevronLeft => 0x1B1B1B,
+                MenuIcon::ChevronRight => 0x707070,
+                MenuIcon::ArrowUp | MenuIcon::ArrowDown => 0x404040,
+            };
+        }
         match self {
             MenuIcon::Day => 0xFFD54F,
             MenuIcon::Night => 0xB8C8FF,

@@ -18,14 +18,73 @@ use resvg::tiny_skia::{
 use crate::icon::{self, MenuIcon};
 use crate::platform::shell::wide;
 
-// Palette (0xRRGGBB), close to Windows 11 dark flyouts.
-pub const BG: u32 = 0x202020;
-pub const CARD: u32 = 0x2D2D2D;
-pub const CARD_HOVER: u32 = 0x383838;
-pub const LINE: u32 = 0x3A3A3A;
-pub const TEXT: u32 = 0xFFFFFF;
-pub const SUBTEXT: u32 = 0xA8A8A8;
-pub const ACCENT: u32 = 0xF5B342;
+/// The app's colours (0xRRGGBB). The sky card keeps its own night-sky colours
+/// in both themes.
+pub struct Palette {
+    pub dark: bool,
+    pub bg: u32,
+    pub card: u32,
+    pub card_hover: u32,
+    pub line: u32,
+    pub text: u32,
+    pub subtext: u32,
+    pub accent: u32,
+    /// The preset button closest to the current light.
+    pub selected: u32,
+    pub knob_ring: u32,
+    pub off_track: u32,
+    pub off_knob: u32,
+    pub key_border: u32,
+    pub key_fill: u32,
+    pub key_glyph: u32,
+}
+
+/// Close to Windows 11's dark flyouts.
+pub const DARK: Palette = Palette {
+    dark: true,
+    bg: 0x202020,
+    card: 0x2D2D2D,
+    card_hover: 0x383838,
+    line: 0x3A3A3A,
+    text: 0xFFFFFF,
+    subtext: 0xA8A8A8,
+    accent: 0xF5B342,
+    selected: 0x4A3F2A,
+    knob_ring: 0x454545,
+    off_track: 0x9A9A9A,
+    off_knob: 0xCFCFCF,
+    key_border: 0x4A4A4A,
+    key_fill: 0x2A2A2A,
+    key_glyph: 0xDADADA,
+};
+
+/// Close to Windows 11's light flyouts.
+pub const LIGHT: Palette = Palette {
+    dark: false,
+    bg: 0xF7F7F7,
+    card: 0xE9E9E9,
+    card_hover: 0xDEDEDE,
+    line: 0xDCDCDC,
+    text: 0x1B1B1B,
+    subtext: 0x606060,
+    accent: 0xE8A317,
+    selected: 0xF7E2B5,
+    knob_ring: 0xD2D2D2,
+    off_track: 0x7A7A7A,
+    off_knob: 0x5C5C5C,
+    key_border: 0xC2C2C2,
+    key_fill: 0xFFFFFF,
+    key_glyph: 0x404040,
+};
+
+/// The palette for the Windows app theme (Settings > Personalization > Colors).
+pub fn pal() -> &'static Palette {
+    if crate::platform::theme::light() { &LIGHT } else { &DARK }
+}
+
+/// Text on the sky card, which is dark in both themes.
+pub const SKY_TEXT: u32 = 0xFFFFFF;
+pub const SKY_SUBTEXT: u32 = 0xB4B8C0;
 
 #[derive(Clone, Copy, Default)]
 pub struct R {
@@ -53,11 +112,11 @@ pub fn colorref(rgb: u32) -> u32 {
 
 /// Dark title bar colours, rounded corners and a subtle border for our popups.
 pub unsafe fn style_popup(hwnd: HWND) {
-    let on: i32 = 1;
+    let on: i32 = pal().dark as i32;
     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &on as *const _ as _, 4);
     let round = DWMWCP_ROUND;
     DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &round as *const _ as _, 4);
-    let border: u32 = colorref(LINE);
+    let border: u32 = colorref(pal().line);
     DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, &border as *const _ as _, 4);
 }
 
@@ -161,23 +220,25 @@ impl Canvas<'_> {
 
     /// A horizontal slider: track, filled part and knob. `v` is 0..=1.
     pub fn slider(&mut self, track: R, v: f64, s: f64, active: bool) {
-        self.rrect(track, track.h / 2.0, LINE);
-        self.rrect(R { w: (track.w * v).max(track.h), ..track }, track.h / 2.0, ACCENT);
+        let p = pal();
+        self.rrect(track, track.h / 2.0, p.line);
+        self.rrect(R { w: (track.w * v).max(track.h), ..track }, track.h / 2.0, p.accent);
         let (kx, ky) = (track.x + track.w * v, track.y + track.h / 2.0);
         let big = if active { 11.0 } else { 10.0 };
-        self.dot(kx, ky, big * s, 0x454545, 1.0);
-        self.dot(kx, ky, (big - 4.0) * s, ACCENT, 1.0);
+        self.dot(kx, ky, big * s, p.knob_ring, 1.0);
+        self.dot(kx, ky, (big - 4.0) * s, p.accent, 1.0);
     }
 
     /// An on/off switch.
     pub fn toggle(&mut self, t: R, on: bool, s: f64) {
+        let p = pal();
         if on {
-            self.rrect(t, t.h / 2.0, ACCENT);
-            self.dot(t.x + t.w - t.h / 2.0, t.y + t.h / 2.0, 6.0 * s, BG, 1.0);
+            self.rrect(t, t.h / 2.0, p.accent);
+            self.dot(t.x + t.w - t.h / 2.0, t.y + t.h / 2.0, 6.0 * s, p.bg, 1.0);
         } else {
-            self.rrect(t, t.h / 2.0, 0x9A9A9A);
-            self.rrect(t.inset(s), t.h / 2.0 - s, BG);
-            self.dot(t.x + t.h / 2.0, t.y + t.h / 2.0, 5.0 * s, 0xCFCFCF, 1.0);
+            self.rrect(t, t.h / 2.0, p.off_track);
+            self.rrect(t.inset(s), t.h / 2.0 - s, p.bg);
+            self.dot(t.x + t.h / 2.0, t.y + t.h / 2.0, 5.0 * s, p.off_knob, 1.0);
         }
     }
 }

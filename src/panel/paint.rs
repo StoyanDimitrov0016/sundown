@@ -27,7 +27,7 @@ impl Ui {
 }
 
 pub unsafe fn page(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) {
-    f.canvas().fill(BG);
+    f.canvas().fill(pal().bg);
     match ui.page {
         Page::Main => main(f, fonts, l, v, ui),
         Page::Settings => settings(f, fonts, l, v, ui),
@@ -38,7 +38,7 @@ pub unsafe fn page(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
 fn close_button(c: &mut Canvas, l: &Layout, ui: &Ui) {
     let s = l.s;
     if ui.hover == Hit::Close {
-        c.rrect(l.close, 6.0 * s, CARD);
+        c.rrect(l.close, 6.0 * s, pal().card);
     }
     let z = (18.0 * s).round();
     c.icon(MenuIcon::Close, l.close.x + (l.close.w - z) / 2.0, l.close.y + (l.close.h - z) / 2.0, z);
@@ -56,25 +56,25 @@ unsafe fn main(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) {
         let mut c = f.canvas();
         match &v.sky {
             Some(k) => sky(&mut c, m.sky, k, ui.glide, s),
-            None => c.rrect(m.sky, 10.0 * s, CARD),
+            None => c.rrect(m.sky, 10.0 * s, pal().card),
         }
         if let Some(x) = light {
             c.slider(m.light.track, x, s, ui.active(Hit::Light));
         }
         for (i, r) in m.presets.iter().enumerate() {
             let near = light.is_some_and(|x| (x - PRESETS[i].1).abs() < 0.02);
-            let bg = if near { 0x4A3F2A } else if ui.hover == Hit::Preset(i) { CARD_HOVER } else { CARD };
+            let bg = if near { pal().selected } else if ui.hover == Hit::Preset(i) { pal().card_hover } else { pal().card };
             c.rrect(*r, 6.0 * s, bg);
         }
-        c.rrect(m.divider, 0.0, LINE);
+        c.rrect(m.divider, 0.0, pal().line);
         if matches!(ui.hover, Hit::Auto | Hit::AutoLine) {
-            c.rrect(m.auto.row, 6.0 * s, CARD);
+            c.rrect(m.auto.row, 6.0 * s, pal().card);
         }
         let (x, y, z) = icon_box(m.auto.row, s);
         c.icon(MenuIcon::Auto, x, y, z);
         c.toggle(m.auto.switch, v.auto, s);
         if ui.hover == Hit::OpenSettings {
-            c.rrect(m.settings, 6.0 * s, CARD);
+            c.rrect(m.settings, 6.0 * s, pal().card);
         }
         let (x, y, z) = icon_box(m.settings, s);
         c.icon(MenuIcon::Settings, x, y, z);
@@ -83,29 +83,29 @@ unsafe fn main(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) {
         close_button(&mut c, l, ui);
     }
     let dc = f.dc;
-    text(dc, fonts.title, "Sundown", l.header, TEXT, DT_LEFT);
+    text(dc, fonts.title, "Sundown", l.header, pal().text, DT_LEFT);
     match &v.sky {
         Some(k) => {
             let inner = R { x: m.sky.x + 12.0 * s, w: m.sky.w - 24.0 * s, ..m.sky };
-            text(dc, fonts.body, &k.caption, R { y: m.sky.y + 8.0 * s, h: 20.0 * s, ..inner }, TEXT, DT_LEFT);
+            text(dc, fonts.body, &k.caption, R { y: m.sky.y + 8.0 * s, h: 20.0 * s, ..inner }, SKY_TEXT, DT_LEFT);
             let times = R { y: m.sky.y + m.sky.h - 24.0 * s, h: 20.0 * s, ..inner };
-            text(dc, fonts.small, &k.left, times, SUBTEXT, DT_LEFT);
-            text(dc, fonts.small, &k.right, times, SUBTEXT, DT_RIGHT);
+            text(dc, fonts.small, &k.left, times, SKY_SUBTEXT, DT_LEFT);
+            text(dc, fonts.small, &k.right, times, SKY_SUBTEXT, DT_RIGHT);
         }
-        None => text(dc, fonts.small, "Waiting for your location…", m.sky, SUBTEXT, DT_CENTER),
+        None => text(dc, fonts.small, "Waiting for your location…", m.sky, pal().subtext, DT_CENTER),
     }
     let pct = light.map_or("monitor not found".into(), |x| format!("{}%", (x * 100.0).round()));
     slider_label(dc, fonts, m.light, "Light", &pct);
     for (i, r) in m.presets.iter().enumerate() {
-        text(dc, fonts.small, PRESETS[i].0, *r, TEXT, DT_CENTER);
+        text(dc, fonts.small, PRESETS[i].0, *r, pal().text, DT_CENTER);
     }
     let (line, colour) = match v.line_action {
-        LineAction::None => (v.auto_line.clone(), SUBTEXT),
-        _ => (format!("{} ›", v.auto_line), ACCENT),
+        LineAction::None => (v.auto_line.clone(), pal().subtext),
+        _ => (format!("{} ›", v.auto_line), pal().accent),
     };
     switch_text(dc, fonts, m.auto, "Switch automatically", &line, colour);
     let (x, _, z) = icon_box(m.settings, s);
-    text(dc, fonts.body, "Settings", R { x: x + z + 12.0 * s, ..m.settings }, TEXT, DT_LEFT);
+    text(dc, fonts.body, "Settings", R { x: x + z + 12.0 * s, ..m.settings }, pal().text, DT_LEFT);
     match &v.problem {
         Some(p) => problem_island(f, fonts, m.island, p, ui.hover == Hit::Problem, s),
         None => shortcut_footer(f, fonts, m.shortcuts, &v.shortcut_keys, s),
@@ -151,21 +151,21 @@ unsafe fn problem_island(f: &mut Frame, fonts: &Fonts, r: R, message: &str, hove
     let cz = (16.0 * s).round();
     {
         let mut c = f.canvas();
-        c.rrect(r, 10.0 * s, ACCENT);
-        c.rrect(r.inset(s.max(1.0)), 9.0 * s, if hover { CARD_HOVER } else { CARD });
+        c.rrect(r, 10.0 * s, pal().accent);
+        c.rrect(r.inset(s.max(1.0)), 9.0 * s, if hover { pal().card_hover } else { pal().card });
         c.icon(MenuIcon::ChevronRight, r.x + r.w - cz - 8.0 * s, r.y + (r.h - cz) / 2.0, cz);
     }
     // Centre the one or two lines vertically.
     let body = R { x: r.x + 12.0 * s, y: r.y, w: r.w - cz - 28.0 * s, h: r.h };
     let h = wrapped_height(f.dc, fonts.small, message, body.w);
-    wrapped_text(f.dc, fonts.small, message, R { y: r.y + ((r.h - h) / 2.0).max(0.0), h, ..body }, TEXT);
+    wrapped_text(f.dc, fonts.small, message, R { y: r.y + ((r.h - h) / 2.0).max(0.0), h, ..body }, pal().text);
 }
 
 /// The shortcuts as key caps, centred in `r`.
 unsafe fn shortcut_footer(f: &mut Frame, fonts: &Fonts, r: R, keys: &[String], s: f64) {
     let dc = f.dc;
     if keys.is_empty() {
-        text(dc, fonts.small, "Keyboard shortcuts are off", r, SUBTEXT, DT_CENTER);
+        text(dc, fonts.small, "Keyboard shortcuts are off", r, pal().subtext, DT_CENTER);
         return;
     }
     let parts = footer_parts(keys);
@@ -182,8 +182,8 @@ unsafe fn shortcut_footer(f: &mut Frame, fonts: &Fonts, r: R, keys: &[String], s
         let mut c = f.canvas();
         for (p, b) in parts.iter().zip(&boxes) {
             if matches!(p, Part::Key(_) | Part::WinKey | Part::Arrow(_)) {
-                c.rrect(*b, 5.0 * s, 0x4A4A4A);
-                c.rrect(b.inset(s.max(1.0)), 4.0 * s, 0x2A2A2A);
+                c.rrect(*b, 5.0 * s, pal().key_border);
+                c.rrect(b.inset(s.max(1.0)), 4.0 * s, pal().key_fill);
             }
             match p {
                 Part::WinKey => {
@@ -191,7 +191,7 @@ unsafe fn shortcut_footer(f: &mut Frame, fonts: &Fonts, r: R, keys: &[String], s
                     let (q, g) = (4.5 * s, 1.2 * s);
                     let (ox, oy) = (b.x + (b.w - 2.0 * q - g) / 2.0, b.y + (b.h - 2.0 * q - g) / 2.0);
                     for (i, j) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                        c.rrect(R { x: ox + i * (q + g), y: oy + j * (q + g), w: q, h: q }, 0.6 * s, 0xDADADA);
+                        c.rrect(R { x: ox + i * (q + g), y: oy + j * (q + g), w: q, h: q }, 0.6 * s, pal().key_glyph);
                     }
                 }
                 Part::Arrow(up) => {
@@ -204,8 +204,8 @@ unsafe fn shortcut_footer(f: &mut Frame, fonts: &Fonts, r: R, keys: &[String], s
     }
     for (p, b) in parts.iter().zip(&boxes) {
         match p {
-            Part::Key(t) => text(dc, fonts.small, t, *b, TEXT, DT_CENTER),
-            Part::Label(t) => text(dc, fonts.small, t, R { w: b.w + 2.0, ..*b }, SUBTEXT, DT_LEFT),
+            Part::Key(t) => text(dc, fonts.small, t, *b, pal().text, DT_CENTER),
+            Part::Label(t) => text(dc, fonts.small, t, R { w: b.w + 2.0, ..*b }, pal().subtext, DT_LEFT),
             _ => {}
         }
     }
@@ -221,7 +221,7 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
     {
         let mut c = f.canvas();
         if ui.hover == Hit::Back {
-            c.rrect(l.back, 6.0 * s, CARD);
+            c.rrect(l.back, 6.0 * s, pal().card);
         }
         let cz = (16.0 * s).round();
         c.icon(MenuIcon::ChevronLeft, l.header.x - 2.0 * s, l.header.y + (l.header.h - cz) / 2.0, cz);
@@ -230,38 +230,38 @@ unsafe fn settings(f: &mut Frame, fonts: &Fonts, l: &Layout, v: &View, ui: &Ui) 
             c.slider(sec.light.track, *value, s, ui.active(*hit));
         }
         for (t, row) in st.steppers() {
-            let bg = |sign| if ui.hover == Hit::Step(t, sign) { CARD_HOVER } else { CARD };
+            let bg = |sign| if ui.hover == Hit::Step(t, sign) { pal().card_hover } else { pal().card };
             c.rrect(row.minus, 6.0 * s, bg(-1));
             c.rrect(row.plus, 6.0 * s, bg(1));
         }
-        c.rrect(st.divider, 0.0, LINE);
+        c.rrect(st.divider, 0.0, pal().line);
         if ui.hover == Hit::Autostart {
-            c.rrect(st.autostart.row, 6.0 * s, CARD);
+            c.rrect(st.autostart.row, 6.0 * s, pal().card);
         }
         c.toggle(st.autostart.switch, v.autostart, s);
         if ui.hover == Hit::Exit {
-            c.rrect(st.exit, 6.0 * s, CARD);
+            c.rrect(st.exit, 6.0 * s, pal().card);
         }
         let (x, y, z) = icon_box(st.exit, s);
         c.icon(MenuIcon::Exit, x, y, z);
         close_button(&mut c, l, ui);
     }
     let dc = f.dc;
-    text(dc, fonts.title, "Settings", header_text, TEXT, DT_LEFT);
+    text(dc, fonts.title, "Settings", header_text, pal().text, DT_LEFT);
     for (sec, _, title, value, _) in &sections {
-        text(dc, fonts.small, title, R { x: sec.title.x + iz + 8.0 * s, ..sec.title }, SUBTEXT, DT_LEFT);
+        text(dc, fonts.small, title, R { x: sec.title.x + iz + 8.0 * s, ..sec.title }, pal().subtext, DT_LEFT);
         slider_label(dc, fonts, sec.light, "Light", &format!("{}%", (value * 100.0).round()));
     }
     for (i, (t, row)) in st.steppers().into_iter().enumerate() {
-        text(dc, fonts.body, stepper_label(t), row.label, TEXT, DT_LEFT);
-        text(dc, fonts.small, &t.text(v.timings[i]), row.value, SUBTEXT, DT_CENTER);
-        text(dc, fonts.body, "−", row.minus, TEXT, DT_CENTER);
-        text(dc, fonts.body, "+", row.plus, TEXT, DT_CENTER);
+        text(dc, fonts.body, stepper_label(t), row.label, pal().text, DT_LEFT);
+        text(dc, fonts.small, &t.text(v.timings[i]), row.value, pal().subtext, DT_CENTER);
+        text(dc, fonts.body, "−", row.minus, pal().text, DT_CENTER);
+        text(dc, fonts.body, "+", row.plus, pal().text, DT_CENTER);
     }
-    switch_text(dc, fonts, st.autostart, "Open when Windows starts", "So the fades still work after a restart", SUBTEXT);
+    switch_text(dc, fonts, st.autostart, "Open when Windows starts", "So the fades still work after a restart", pal().subtext);
     // Quieter than the other rows: stopping the app is the rare action.
     let (x, _, z) = icon_box(st.exit, s);
-    text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, SUBTEXT, DT_LEFT);
+    text(dc, fonts.body, "Exit Sundown", R { x: x + z + 12.0 * s, ..st.exit }, pal().subtext, DT_LEFT);
 }
 
 fn stepper_label(t: Timing) -> &'static str {
@@ -273,12 +273,12 @@ fn stepper_label(t: Timing) -> &'static str {
 }
 
 unsafe fn slider_label(dc: HDC, fonts: &Fonts, sl: Slider, name: &str, value: &str) {
-    text(dc, fonts.body, name, sl.label, TEXT, DT_LEFT);
-    text(dc, fonts.body, value, sl.label, SUBTEXT, DT_RIGHT);
+    text(dc, fonts.body, name, sl.label, pal().text, DT_LEFT);
+    text(dc, fonts.body, value, sl.label, pal().subtext, DT_RIGHT);
 }
 
 unsafe fn switch_text(dc: HDC, fonts: &Fonts, r: SwitchRow, title: &str, sub: &str, colour: u32) {
-    text(dc, fonts.body, title, r.title, TEXT, DT_LEFT);
+    text(dc, fonts.body, title, r.title, pal().text, DT_LEFT);
     text(dc, fonts.small, sub, r.sub, colour, DT_LEFT);
 }
 

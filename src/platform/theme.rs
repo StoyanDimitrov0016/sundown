@@ -1,8 +1,11 @@
-//! Dark popup menus that follow the Windows app theme. Win32 has no public API
+//! The Windows app theme (light or dark), and popup menus that follow it. Win32 has no public API
 //! for this; these are the uxtheme.dll exports Explorer and Notepad use
 //! (ordinals 133/135/136, stable since Windows 10 1903). If they are missing
 //! menus simply stay light.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use windows_registry::CURRENT_USER;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
@@ -35,8 +38,24 @@ pub fn dark_menus(hwnd: HWND) {
     refresh();
 }
 
-/// Re-read the theme (after the user switches light/dark).
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// True when Windows uses the light theme for apps.
+pub fn light() -> bool {
+    LIGHT.load(Ordering::Relaxed)
+}
+
+/// Windows' "Choose your app mode" setting; dark if it can't be read.
+fn read_light() -> bool {
+    CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_u32("AppsUseLightTheme"))
+        .is_ok_and(|v| v == 1)
+}
+
+/// Re-read the theme (at start, and after the user switches light/dark).
 pub fn refresh() {
+    LIGHT.store(read_light(), Ordering::Relaxed);
     if let Some(f) = uxtheme(136) {
         // FlushMenuThemes()
         unsafe { f() };
