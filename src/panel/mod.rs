@@ -276,10 +276,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 click(l.hit(page, x, y));
             }
         }
-        WM_MOUSEWHEEL if page == Page::Main => {
-            let up = ((wp >> 16) & 0xFFFF) as i16 > 0;
-            app::act(Action::Nudge(if up { crate::tray::NUDGE } else { -crate::tray::NUDGE }));
-        }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
