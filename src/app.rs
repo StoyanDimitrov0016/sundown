@@ -56,6 +56,8 @@ pub enum AutoLine {
     Day(i32),
     Fading(i32),
     Night(i32),
+    /// Morning fade-up; reaches day light at this minute.
+    Rising(i32),
 }
 
 impl AutoLine {
@@ -70,7 +72,8 @@ impl AutoLine {
             AutoLine::Paused(m) => format!("Paused until {} · Resume now", t(m)),
             AutoLine::Day(m) => format!("Fade starts at {}", t(m)),
             AutoLine::Fading(m) => format!("Fading · fully dimmed at {}", t(m)),
-            AutoLine::Night(m) => format!("Dimmed · day light at {}", t(m)),
+            AutoLine::Night(m) => format!("Dimmed · brightens from {}", t(m)),
+            AutoLine::Rising(m) => format!("Brightening · full day light at {}", t(m)),
         }
     }
 
@@ -87,7 +90,7 @@ impl AutoLine {
     pub fn all() -> Vec<AutoLine> {
         let m = 23 * 60 + 58; // "23:58": wide digits
         vec![AutoLine::Off, AutoLine::NoSunset, AutoLine::Finding, AutoLine::LocationOff, AutoLine::Waiting,
-             AutoLine::Paused(m), AutoLine::Day(m), AutoLine::Fading(m), AutoLine::Night(m)]
+             AutoLine::Paused(m), AutoLine::Day(m), AutoLine::Fading(m), AutoLine::Night(m), AutoLine::Rising(m)]
     }
 }
 
@@ -357,6 +360,7 @@ impl App {
             Phase::Day => AutoLine::Day(s.fade_start),
             Phase::Fading(_) => AutoLine::Fading(s.fade_end),
             Phase::Night => AutoLine::Night(s.day_start),
+            Phase::Rising(_) => AutoLine::Rising(s.day_full),
         }
     }
 
@@ -411,7 +415,7 @@ fn sky(s: &Schedule) -> Sky {
             left: format!("Sunset {}", sun::hhmm(set)),
             right: format!("Sunrise {}", sun::hhmm(rise)),
             caption: format!("Sunrise in {}", sun::span(len - (m - set).rem_euclid(1440))),
-            marks: [along(s.fade_start), along(s.fade_end)].into_iter().filter(|u| *u < 1.0).collect(),
+            marks: [along(s.day_start), along(s.day_full), along(s.fade_start), along(s.fade_end)].into_iter().filter(|u| *u < 1.0).collect(),
         }
     }
 }

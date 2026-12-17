@@ -8,9 +8,11 @@ use crate::sun::{self, Now};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
     Day,
-    /// 0.0 at the start of the fade, 1.0 at the end.
+    /// Evening: 0.0 at the start of the fade, 1.0 when fully dimmed.
     Fading(f64),
     Night,
+    /// Morning: 0.0 at sunrise, 1.0 at full day light.
+    Rising(f64),
 }
 
 impl Phase {
@@ -19,6 +21,7 @@ impl Phase {
             Phase::Day => "Day",
             Phase::Fading(_) => "Fading",
             Phase::Night => "Night",
+            Phase::Rising(_) => "Brightening",
         }
     }
 }
@@ -31,7 +34,9 @@ pub struct Schedule {
     pub level: f64,
     pub sunrise: i32,
     pub sunset: i32,
+    /// The morning fade-up starts here (sunrise + offset) and reaches day light at `day_full`.
     pub day_start: i32,
+    pub day_full: i32,
     pub fade_start: i32,
     pub fade_end: i32,
     /// The next event: (minute, what happens).
@@ -48,16 +53,24 @@ impl Schedule {
         let day = cfg.day_level as f64 / 100.0;
         let night = cfg.night_level as f64 / 100.0;
 
-        // Walk forward from the fade start: fade, then night, then day.
+        // Walk forward from the evening fade: fade down, night, fade up, day.
+        // Both fades take `fade_minutes`, shortened if the day or night is shorter.
         let since_fade = (now.fminute - fade_start as f64).rem_euclid(1440.0);
         let to_day = (day_start - fade_start).rem_euclid(1440) as f64;
-        let fade_len = (cfg.fade_minutes.max(0) as f64).min(to_day);
+        let minutes = cfg.fade_minutes.max(0) as f64;
+        let fade_len = minutes.min(to_day);
+        let rise_len = minutes.min(1440.0 - to_day);
+        let day_full = (day_start + rise_len as i32).rem_euclid(1440);
+        // smoothstep: gentle at both ends, so no step is ever noticeable
+        let ease = |t: f64| t * t * (3.0 - 2.0 * t);
         let (phase, level, next) = if since_fade < fade_len {
             let t = since_fade / fade_len.max(1.0);
-            let eased = t * t * (3.0 - 2.0 * t); // smoothstep: gentle at both ends
-            (Phase::Fading(t), day + (night - day) * eased, (fade_end, "Fully dimmed"))
+            (Phase::Fading(t), day + (night - day) * ease(t), (fade_end, "Fully dimmed"))
         } else if since_fade < to_day {
-            (Phase::Night, night, (day_start, "Day"))
+            (Phase::Night, night, (day_start, "Brightening starts"))
+        } else if since_fade < to_day + rise_len {
+            let t = (since_fade - to_day) / rise_len.max(1.0);
+            (Phase::Rising(t), night + (day - night) * ease(t), (day_full, "Full day light"))
         } else {
             (Phase::Day, day, (fade_start, "Fade starts"))
         };
@@ -67,6 +80,7 @@ impl Schedule {
             sunrise: rise.rem_euclid(1440),
             sunset: set.rem_euclid(1440),
             day_start,
+            day_full,
             fade_start,
             fade_end,
             next,
@@ -146,6 +160,25 @@ mod tests {
         assert_eq!(night.phase, Phase::Night);
         assert_eq!(night.level, 0.0);
         assert_eq!(night.next.0, night.day_start);
+
+        let mid_rise = Schedule::at(&cfg, &at_min(night.day_start + 45)).unwrap();
+        assert!(matches!(mid_rise.phase, Phase::Rising(t) if (t - 0.5).abs() < 1e-9));
+        assert!((mid_rise.level - 0.23).abs() < 1e-9, "halfway up = half the light");
+        assert_eq!(mid_rise.next, (mid_rise.day_full, "Full day light"));
+        assert_eq!(mid_rise.day_full, mid_rise.day_start + 90);
+    }
+
+    #[test]
+    fn morning_rise_is_smooth_and_monotonic() {
+        let cfg = london();
+        let start = Schedule::at(&cfg, &at_min(3 * 60)).unwrap().day_start;
+        let mut last = 0.0;
+        for m in start..=start + cfg.fade_minutes {
+            let l = Schedule::at(&cfg, &at_min(m)).unwrap().level;
+            assert!(l + 1e-12 >= last && l - last < 0.01, "jump at {m}: {last} -> {l}");
+            last = l;
+        }
+        assert_eq!(last, 0.46);
     }
 
     #[test]

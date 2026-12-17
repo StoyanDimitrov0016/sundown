@@ -102,13 +102,14 @@ fn cli(args: &[String]) -> i32 {
                     let h = sun::hhmm;
                     println!("sunrise {}  sunset {}", h(s.sunrise), h(s.sunset));
                     println!(
-                        "day {}% from {}; fade {} -> {} down to {}%",
-                        cfg.day_level, h(s.day_start), h(s.fade_start), h(s.fade_end), cfg.night_level
+                        "up {} -> {} to {}%; down {} -> {} to {}%",
+                        h(s.day_start), h(s.day_full), cfg.day_level, h(s.fade_start), h(s.fade_end), cfg.night_level
                     );
                     let phase = match s.phase {
                         Phase::Day => "day".to_string(),
                         Phase::Fading(t) => format!("fading ({:.0}% through)", t * 100.0),
                         Phase::Night => "night".to_string(),
+                        Phase::Rising(t) => format!("brightening ({:.0}% through)", t * 100.0),
                     };
                     println!("now: {phase}, target light {:.0}%; next: {} at {}", s.level * 100.0, s.next.1, h(s.next.0));
                 }

@@ -35,8 +35,8 @@ pub fn build(cfg: &Settings, problems: &[Problem]) -> String {
     r.push(format!("Location: {location}"));
     match Schedule::at(cfg, &clock::now()) {
         Some(s) => r.push(format!(
-            "Schedule: sunrise {} sunset {}, fade {}-{}, target now {:.0}%",
-            hhmm(s.sunrise), hhmm(s.sunset), hhmm(s.fade_start), hhmm(s.fade_end), s.level * 100.0
+            "Schedule: sunrise {} sunset {}, up {}-{}, down {}-{}, target now {:.0}%",
+            hhmm(s.sunrise), hhmm(s.sunset), hhmm(s.day_start), hhmm(s.day_full), hhmm(s.fade_start), hhmm(s.fade_end), s.level * 100.0
         )),
         None => r.push("Schedule: not running".into()),
     }
